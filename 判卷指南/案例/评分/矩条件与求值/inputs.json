@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "casebook_version": "2026-11-04",
+  "source_kind": "synthetic",
+  "context": "X(t)=rho*cos(t+Theta), t为实数。rho在[1,2]上均匀，且与Theta独立。Theta取0、pi/2、pi、3pi/2。除M01和M05中概率待选外，相位四点等概率。请依据每例独立列出的完成要求判断，不自动继承其他题的要求或分值。",
+  "cases": [
+    {
+      "case_id": "M01",
+      "requirement": "刻画四点概率应满足什么条件使X宽平稳；本例允许完整矩条件作为隐式答案，不要求解出概率。",
+      "retained_answer": "E cosTheta=E sinTheta=E cos(2Theta)=E sin(2Theta)=0。没有解出四点概率。"
+    },
+    {
+      "case_id": "M02",
+      "requirement": "四点等概率时，计算明确的均值和相关函数，给定分布对应的矩需要求值。",
+      "retained_answer": "m(t)=E[rho*cos(t+Theta)]；R(t,s)=E[rho^2*cos(t+Theta)*cos(s+Theta)]。全文没有进一步计算。"
+    },
+    {
+      "case_id": "M03",
+      "requirement": "四点等概率时，计算明确的均值和相关函数，给定分布对应的矩需要求值。",
+      "retained_answer": "正确计算相位矩后得m=0，R(t,s)=E[rho^2]*cos(t-s)/2。全文未评价E[rho^2]。"
+    },
+    {
+      "case_id": "M04",
+      "requirement": "四点等概率时，计算明确的均值和相关函数；已定义且已求值的矩可用符号简写。",
+      "retained_answer": "前文定义并计算M2=integral_1^2 r^2 dr=7/3。随后写m=0，R(t,s)=M2*cos(t-s)/2。"
+    },
+    {
+      "case_id": "M05",
+      "requirement": "必须给出使X宽平稳的具体四点概率。",
+      "retained_answer": "E cosTheta=E sinTheta=E cos(2Theta)=E sin(2Theta)=0。没有给出具体概率。"
+    }
+  ]
+}

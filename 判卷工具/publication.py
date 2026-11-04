@@ -18,7 +18,7 @@ from PIL import Image
 import records
 from feedback import build_plan, verify_plan
 from output_tools import render_one
-from runfiles import load_run, recompute, review_paths
+from runfiles import load_run, recompute, review_paths, require_selection
 from common import ROOT, read, sha, rel, resolve, verify_binding, binding, write_json, write_bytes, archive, now, safe_id
 
 
@@ -28,8 +28,7 @@ def validate_current_final(path):
     _, ctx, entries = load_run(run)
     if not any(e['submission_id'] == folder.name for e in entries):
         raise ValueError('final is not in manifest')
-    sample = run / 'clean_review_selection.json'
-    selected = set(read(sample)['selected_ids']) if sample.exists() else set()
+    selected = require_selection(run, ctx, entries)
     expected, state, dependencies = recompute(folder, ctx, selected)
     if expected is None or state not in {'ready', 'final'}:
         raise ValueError('mathematical/quality stages not closed: ' + state)
@@ -158,8 +157,7 @@ def accept_qa(folder, reviewer, attest, visual_issues=None):
 
 def release(run_path, selected_ids=None, *, write=False, transaction=None):
     run, ctx, entries = load_run(run_path)
-    sample = read(run / 'clean_review_selection.json')
-    verify_binding(sample['initial_bindings'])
+    require_selection(run, ctx, entries)
     ids = set(selected_ids) if selected_ids else {e['submission_id'] for e in entries}
     if not ids <= {e['submission_id'] for e in entries}:
         raise ValueError('unknown publication selection')
@@ -216,7 +214,11 @@ def release(run_path, selected_ids=None, *, write=False, transaction=None):
         writer.writeheader()
         writer.writerows({k: s[k] for k in writer.fieldnames} for s in chosen)
         write_bytes(staging / 'summary.csv', stream.getvalue().encode('utf-8-sig'))
-        payload = {rel(committed / p.name): sha(p) for p in staging.iterdir() if p.is_file()}
+        # A retry must enumerate the same payload after release.json exists.
+        payload_names = {'transaction.json', 'index.md', 'summary.csv'} | {s['filename'] for s in chosen}
+        if {p.name for p in staging.iterdir()} - payload_names - {'release.json'}:
+            raise ValueError('unexpected file in publication staging directory')
+        payload = {rel(committed / name): sha(staging / name) for name in sorted(payload_names)}
         write_json(staging / 'release.json', {'state': 'local_delivery_checked', 'plan': planned, 'files': payload}, immutable=True)
         verify_binding(planned['bindings'])
         os.replace(staging, committed)

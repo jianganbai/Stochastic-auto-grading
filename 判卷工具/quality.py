@@ -6,7 +6,7 @@ whether a model actually received images. Core record schemas remain unchanged.
 from collections import defaultdict
 from pathlib import Path
 import records
-from common import read, sha, resolve, verify_binding
+from common import read, sha, rel, resolve, verify_binding
 
 
 def need(value, message):
@@ -194,12 +194,30 @@ def validate_audit(audit, subject_path, initial_path, spec_path, assignment, *, 
         receipt = read(receipt_path)
         need(audit['notes_receipt_sha256'] == sha(receipt_path), 'notes receipt changed')
         verify_binding(receipt['bindings'])
-        notes = read(resolve(receipt['notes_path']))
+        notes_path = resolve(receipt['notes_path'])
+        need(receipt['bindings'].get(rel(notes_path)) == sha(notes_path), 'receipt must bind the sealed notes')
+        need(receipt['bindings'].get(rel(spec_path)) == sha(spec_path), 'notes grading spec binding mismatch')
+        notes = read(notes_path)
         need(notes['author_id'] == actor and actor != initial['agent_id'], 'notes/reviewer independence mismatch')
         need(notes.get('prior_exposure') is False, 'exposed notes cannot count as a blind review; use another reviewer')
-        note_issues = {i['issue_id'] for i in notes.get('issues', [])}
-        accounted = {i.get('note_issue_id') for i in issues if i.get('note_issue_id') is not None}
-        need(accounted == note_issues, 'independent notes contain issues not explicitly accepted, rejected or left uncertain')
+        need(notes.get('source_sha256') == initial['source']['sha256'], 'notes source binding mismatch')
+        note_qids = set(notes.get('questions_reviewed') or assignment['question_ids'])
+        need(qids <= note_qids <= set(assignment['question_ids']), 'sealed notes do not cover the review question scope')
+        note_reqs = {r['requirement_id'] for r in spec['requirements'] if r['question_id'] in note_qids}
+        note_checks = notes.get('requirement_checks', [])
+        need(len(note_checks) == len(note_reqs) and {c.get('requirement_id') for c in note_checks} == note_reqs,
+             'sealed notes do not cover the review completion requirements')
+        all_note_issues = {i['issue_id']: i for i in notes.get('issues', [])}
+        need(len(all_note_issues) == len(notes.get('issues', [])), 'duplicate sealed note issue')
+        need(all(i.get('requirement_id') in note_reqs for i in all_note_issues.values()), 'sealed issue outside notes scope')
+        note_issues = {iid: i for iid, i in all_note_issues.items() if i['requirement_id'] in reqs}
+        accounted = [i['note_issue_id'] for i in issues if i.get('note_issue_id') is not None]
+        need(len(accounted) == len(set(accounted)) and set(accounted) == set(note_issues),
+             'independent notes contain issues not explicitly accepted, rejected or left uncertain')
+        for issue in issues:
+            if issue.get('note_issue_id') is not None:
+                need(note_issues[issue['note_issue_id']]['requirement_id'] == issue['requirement_id'],
+                     'independent note issue cannot move to another requirement')
         decisions = {d['finding_id']: d['decision'] for d in subject['finding_decisions']}
         own = {f['finding_id'] for f in subject.get('additional_findings', [])}
         need(required_findings - own <= set(decisions), 'review must explicitly decide zero-unit findings too')

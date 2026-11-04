@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "casebook_version": "2026-11-04",
+  "source_kind": "synthetic_expected_outcomes",
+  "scoring_note": "只核对完成度及问题事实，不新增分值政策；真实评分读取当前作业配置。",
+  "cases": [
+    {"case_id": "M01", "completion": "complete", "reason": "本例明确允许隐式条件，已同时保证常均值和时差相关，不要求额外解出概率。"},
+    {"case_id": "M02", "completion": "incomplete", "reason": "停留在未评价的期望，均值和相关均尚未求值。独立错误数量及根源仍须按具体作答和配置判断。"},
+    {"case_id": "M03", "completion": "incomplete", "reason": "相位矩已算，欠缺的是rho已给分布的二阶数值矩7/3，而不是相位期望。"},
+    {"case_id": "M04", "completion": "complete", "reason": "M2已明确计算为7/3，符号表达等价于(7/6)cos(t-s)。"},
+    {"case_id": "M05", "completion": "incomplete", "reason": "该题明确要求具体概率，与M01的交付要求不同；四点各1/4是成立的具体答案。"}
+  ]
+}

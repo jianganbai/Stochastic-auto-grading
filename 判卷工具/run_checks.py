@@ -1,4 +1,4 @@
-"""Static/package checks plus synthetic unit regressions, not assignment trials."""
+"""Static checks and synthetic contract/workflow regressions, not assignment trials."""
 from pathlib import Path
 import argparse
 import ast
@@ -52,8 +52,12 @@ def main():
     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
     text = stream.getvalue().replace(str(ROOT), '<workspace>')
     print(text)
-    report = {'scope': 'static/package checks and synthetic unit regressions only',
+    report = {'scope': 'static/package checks and synthetic contract/workflow regressions only',
               'assignment_trials_executed': False, 'student_data_used': False,
+              'synthetic_workflow_scope': {
+                  'included': 'initialization, preparation, stage acceptance, sampling, finalization, export and interruption recovery',
+                  'publication_visual_prerequisites': 'simulated in transaction tests; no real visual QA attestation',
+                  'mathematical_accuracy_certified': False},
               'static': static, 'tests_run': result.testsRun, 'failures': len(result.failures),
               'errors': len(result.errors), 'skipped': len(result.skipped),
               'passed': result.wasSuccessful() and not static['issues'],

@@ -19,8 +19,8 @@
   "chinese_font": null,
   "pdf_artifact_marker_script": null,
   "max_concurrent_agents_including_coordinator": null,
-  "model_policy": "按任务指定或继承；遵守当前用户要求并记录实际设置",
-  "reasoning_policy": "按任务指定或继承；遵守当前用户要求并记录实际设置",
+  "model_policy": "新作业由用户指定数学与辅助子Agent模型，派单显式传入；不默认继承主控，恢复沿用本次计划",
+  "reasoning_policy": "两类子Agent强度由用户指定，显式传入且核对支持情况；仅在用户授权范围内升级",
   "render_default_long_edge_px": 2600,
   "verification_record": null
 }

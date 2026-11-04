@@ -14,12 +14,19 @@ from common import ROOT, read, sha, rel, resolve, write_json, write_bytes, bindi
 def load_run(path):
     run = resolve(path)
     manifest = read(run / 'snapshot_manifest.json')
-    verify_binding(manifest['frozen_files'])
+    # Keep shared rules fatal, but validate student-local files inside that job.
+    # Their hashes remain mandatory; a damaged job must not hide other statuses.
+    verify_binding({p: h for p, h in manifest['frozen_files'].items()
+                    if not resolve(p).is_relative_to(run / 'submissions')})
     verify_binding(manifest['code_hashes'])
     ctx = records.load_config(run / 'snapshot/assignment.json', scope=run / 'run_scope.json', agent_id='controller')
     entries = [json.loads(line) for line in (run / 'manifest.jsonl').read_text(encoding='utf-8').splitlines() if line.strip()]
     if len({e['submission_id'] for e in entries}) != len(entries):
         raise ValueError('duplicate manifest submission')
+    for entry in entries:
+        sid = safe_id(entry['submission_id'])
+        if entry['output_dir'] != rel(run / 'submissions' / sid):
+            raise ValueError('manifest output directory mismatch')
     allowed = set(ctx.scope['selection']['files'])
     if {e['source_path'] for e in entries} != allowed:
         raise ValueError('manifest/scope mismatch')
@@ -28,9 +35,14 @@ def load_run(path):
 
 def load_job(path):
     path = resolve(path)
-    job = read(path)
     run = path.parent.parent.parent
     _, ctx, entries = load_run(run)
+    frozen = read(run / 'snapshot_manifest.json')['frozen_files']
+    local = {p: h for p, h in frozen.items() if resolve(p).is_relative_to(path.parent)}
+    if not {rel(path), rel(path.parent / 'source.json')} <= set(local):
+        raise ValueError('job/source absent from frozen manifest')
+    verify_binding(local)
+    job = read(path)
     if path.parent.name != job['submission_id'] or rel(path.parent) != job['output_dir']:
         raise ValueError('job/output mismatch')
     if not any(e['submission_id'] == job['submission_id'] for e in entries):
@@ -92,6 +104,10 @@ def commit_path(subject):
 
 def audit_path(subject):
     return subject.with_name(subject.stem + '.audit.json')
+
+
+def intent_path(subject):
+    return subject.with_name(subject.stem + '.intent.json')
 
 
 def verify_commit(subject):
@@ -178,6 +194,8 @@ def seal_notes(job_path, review_id, notes_path):
     ids = [i.get('issue_id') for i in notes['issues']]
     if len(set(ids)) != len(ids) or any(not i for i in ids):
         raise ValueError('unique independent note issue IDs required')
+    if any(i.get('requirement_id') not in reqs for i in notes['issues']):
+        raise ValueError('independent note issue outside sealed requirements')
     for check in checks:
         if check.get('logic') not in {'valid', 'invalid', 'uncertain'} or check.get('completion') not in {'complete', 'incomplete', 'uncertain'}:
             raise ValueError('independent completion/logic checks required')
@@ -207,26 +225,42 @@ def accept_review(job_path, record_path, audit_draft, notes_receipt):
     review = read(source)
     rid = safe_id(review['review_id'])
     target = folder / 'reviews' / (rid + '.review.json')
+    if target.exists() and sha(target) != sha(source):
+        raise ValueError('review retry must use the exact original subject bytes')
     if receipt != folder / 'reviews' / (rid + '.notes.receipt.json'):
         raise ValueError('notes receipt/review ID mismatch')
     others = [p for p in review_paths(folder) if p != target]
     records.validate_review(source, initial, ctx, other_reviews=others)
     validate_images(folder, review['images_viewed'], job['page_count'] if set(review['questions_reviewed']) == set(ctx.assignment['question_ids']) else None)
     draft = read(resolve(audit_draft))
-    if target.exists():
-        # Idempotent commit repair uses exactly the originally considered reviews.
+    intent = intent_path(target)
+    if intent.exists():
+        saved = read(intent)
+        if saved['subject_sha256'] != sha(source):
+            raise ValueError('review retry must use the exact original subject bytes')
+        draft['considered_reviews'] = saved['audit'].get('considered_reviews', {})
+    elif audit_path(target).exists():
+        # Completed legacy stages have an audit but no intent sidecar.
         draft['considered_reviews'] = read(audit_path(target)).get('considered_reviews', {})
-        known = [read(resolve(p)) for p in draft['considered_reviews']]
+    elif target.exists():
+        raise ValueError('legacy partial review lacks audit/intent; preserve it and recover the original audit before retry')
     else:
         draft['considered_reviews'] = binding(others)
-        known = [read(p) for p in others]
+    verify_binding(draft['considered_reviews'])
+    known = [read(resolve(p)) for p in draft['considered_reviews']]
     audit = quality.bind_audit(draft, source, initial, run / 'snapshot/grading_spec.json', kind='review', receipt=receipt)
     quality.validate_audit(audit, source, initial, run / 'snapshot/grading_spec.json', ctx.assignment,
                            all_reviews=known + [review], receipt_path=receipt)
+    if audit_path(target).exists() and read(audit_path(target)) != audit:
+        raise ValueError('review retry must use the original audit')
+    # Persist the exact validated retry inputs before installing any stage file.
+    write_json(intent, {'subject_sha256': sha(source), 'audit': audit}, immutable=True)
     write_bytes(target, source.read_bytes(), immutable=True)
     write_json(audit_path(target), audit, immutable=True)
     if not commit_path(target).exists():
         write_json(commit_path(target), {'accepted_at': now(), 'bindings': binding([target, audit_path(target)])}, immutable=True)
+    else:
+        verify_commit(target)
     return {'submission_id': job['submission_id'], 'stage': 'review', 'state': 'accepted', 'path': rel(target)}
 
 
@@ -256,9 +290,12 @@ def recompute(folder, ctx, selected):
         reviews.append(review)
         dependency_paths += [path, audit_path(path), commit_path(path), receipt]
         dependency_paths += [resolve(p) for p in read(receipt)['bindings']]
-    must = needs_review(initial, ctx.phase) or folder.name in selected
+    must = needs_review(initial, ctx.phase) or (selected is not None and folder.name in selected)
     if must and not any(set(r['questions_reviewed']) == set(ctx.assignment['question_ids']) for r in reviews):
         return None, 'needs_review', dependency_paths
+    if selected is None:
+        return None, 'awaits_sampling', dependency_paths
+    dependency_paths.append(run / 'clean_review_selection.json')
     rulings = folder / 'teacher_rulings.json'
     if rulings.exists():
         provenance = folder / 'teacher_rulings.provenance.json'
@@ -287,11 +324,12 @@ def recompute(folder, ctx, selected):
     return final, final['release']['state'], list(dict.fromkeys(dependency_paths))
 
 
-def select_clean(run_path):
-    run, ctx, entries = load_run(run_path)
+def clean_selection(run, ctx, entries):
+    """Compute a selection only from valid, accepted initials; never write."""
     clean = []
     for entry in entries:
         folder = resolve(entry['output_dir'])
+        load_job(folder / 'job.json')
         verify_commit(folder / 'initial.json')
         initial = records.validate_record(folder / 'initial.json', ctx)
         quality.validate_audit(audit_path(folder / 'initial.json'), folder / 'initial.json', folder / 'initial.json',
@@ -304,18 +342,41 @@ def select_clean(run_path):
     selection = {'seed': run.name, 'eligible_count': len(clean), 'count': count, 'selected_ids': ranked[:count],
                  'algorithm': 'SHA256(run_id + newline + submission_id) ascending',
                  'initial_bindings': binding([resolve(e['output_dir']) / 'initial.json' for e in entries])}
+    return selection
+
+
+def sampling_status(run, ctx, entries):
+    """A failed sample binding blocks confirmation, not the per-student scan."""
+    path = run / 'clean_review_selection.json'
+    if not path.exists():
+        return None, {'state': 'awaits_all_initials'}
+    try:
+        sample = read(path)
+        verify_binding(sample['initial_bindings'])
+        if sample != clean_selection(run, ctx, entries):
+            raise ValueError('clean sample does not match the frozen policy and accepted initials')
+        return set(sample['selected_ids']), {'state': 'selected'}
+    except Exception as exc:
+        return None, {'state': 'invalid', 'error': type(exc).__name__ + ': ' + str(exc)}
+
+
+def require_selection(run, ctx, entries):
+    selected, status = sampling_status(run, ctx, entries)
+    if selected is None:
+        raise ValueError('valid clean sample required: ' + status.get('error', status['state']))
+    return selected
+
+
+def select_clean(run_path):
+    run, ctx, entries = load_run(run_path)
+    selection = clean_selection(run, ctx, entries)
     write_json(run / 'clean_review_selection.json', selection, immutable=True)
     return selection
 
 
 def scan(run_path, *, write=False):
     run, ctx, entries = load_run(run_path)
-    sampling = run / 'clean_review_selection.json'
-    selected = set()
-    if sampling.exists():
-        sample = read(sampling)
-        verify_binding(sample['initial_bindings'])
-        selected = set(sample['selected_ids'])
+    selected, sampling = sampling_status(run, ctx, entries)
     states = []
     for entry in entries:
         folder = resolve(entry['output_dir'])
@@ -330,7 +391,9 @@ def scan(run_path, *, write=False):
                     verify_binding(read(folder / 'pages/prepared.json')['files'])
             else:
                 final, state, deps = recompute(folder, ctx, selected)
-                item['state'] = state
+                item['state'] = 'sampling_invalid' if state == 'awaits_sampling' and sampling['state'] == 'invalid' else state
+                if state == 'awaits_sampling':
+                    item['pending'] = sampling.get('error', '建立有效抽样选择并完成必要复核后才能确认分数')
                 if final is not None:
                     item.update(score=final['release']['score'], name=final['identity']['name'], student_id=final['identity']['student_id'])
                     oldpath = folder / 'final.json'
@@ -371,7 +434,7 @@ def scan(run_path, *, write=False):
         states.append(item)
     counts = {state: sum(s['state'] == state for s in states) for state in sorted({s['state'] for s in states})}
     result = {'run_id': run.name, 'phase': ctx.phase, 'counts': counts, 'submissions': states,
-              'clean_sampling': 'selected' if sampling.exists() else 'awaits_all_initials', 'read_only': not write}
+              'clean_sampling': sampling['state'], 'sampling': sampling, 'read_only': not write}
     if write:
         write_json(run / 'status.json', result)
     return result

@@ -208,7 +208,7 @@ def initialize(spec_path, scope_path, environment_path, run_path):
                'problem_path': config['problem_source']['path'], 'scope_path': rel(run / 'run_scope.json'),
                'grading_spec_path': rel(run / 'snapshot/grading_spec.json'),
                'output_dir': rel(directory), 'page_count': count, 'queue_index': n,
-               'technical_error': error, 'role_spec_path': '判卷工具/worker_spec.md'}
+               'technical_error': error, 'role_spec_path': rel(run / 'snapshot/instructions/Agent提示词.md')}
         write_json(target / 'job.json', job, immutable=True)
         write_json(target / 'source.json', job['source'], immutable=True)
         entries.append({'submission_id': sid, 'source_path': rel(source), 'source_sha256': digest,

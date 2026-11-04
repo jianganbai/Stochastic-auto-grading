@@ -1,12 +1,17 @@
 {
-  "scope": "static/package checks and synthetic unit regressions only",
+  "scope": "static/package checks and synthetic contract/workflow regressions only",
   "assignment_trials_executed": false,
   "student_data_used": false,
+  "synthetic_workflow_scope": {
+    "included": "initialization, preparation, stage acceptance, sampling, finalization, export and interruption recovery",
+    "publication_visual_prerequisites": "simulated in transaction tests; no real visual QA attestation",
+    "mathematical_accuracy_certified": false
+  },
   "static": {
-    "files_checked": 129,
+    "files_checked": 134,
     "issues": []
   },
-  "tests_run": 32,
+  "tests_run": 49,
   "failures": 0,
   "errors": 0,
   "skipped": 0,
@@ -20,21 +25,22 @@
     "判卷工具/annotations.py": "147e4f0d766a0edda31c34ac3d1f6e3b6ed9fdbdf61d6aadd2d3e4b72f2cbe41",
     "判卷工具/build_feedback_examples.py": "574913e834453c64102faf5ca05ac2d1eb10cc36a0a042488796cf32102f969b",
     "判卷工具/common.py": "e9de4e0fe22c109a3ff17029766a85e01e6612f34761650b156975643c60d26f",
-    "判卷工具/configuration.py": "29a84912be2d64df06cae06a485cc782cc89a9fc1a231710b5538ceda02c08f9",
+    "判卷工具/configuration.py": "8187264cac1f54736a7c6f11d42aa28911bd60d6cf4e5239179912ac37807621",
     "判卷工具/feedback.py": "ce5b58f8430204ab9bd3304ded0fbfb0f57651da7f8e18debb6f7b7af159aba5",
     "判卷工具/framework.py": "091ecc24f814f3d0e634bb334c90be36b45b02a1a568695fc270ccc402ee8cbe",
     "判卷工具/output_tools.py": "ac5381ccf50bea93b6f53eb4aad765bfd1253ffb66f83aacbc91bb0211ba97b7",
     "判卷工具/provisional.py": "3b2e2b9a2666a56b4a8612d4712063a10be171805c612758bac98f9e6b122e6d",
-    "判卷工具/publication.py": "730e604752898a7fcfc342263429650c27ae0afa1eec0c85ccacb530d8eff868",
-    "判卷工具/quality.py": "861a90f82e3ccf342f34039154812488826bf9e9ce5c657bdddc678420d1af20",
+    "判卷工具/publication.py": "4fff950332d6add4b49b494862feeea38cfc188e13101164e688fd1424fb8049",
+    "判卷工具/quality.py": "ad99e60de6851d0aa2f9323718784a6e2942a45f59c999477feeec3b260c5f55",
     "判卷工具/records.py": "9464f3a9363ccfa5c56e3149fea3329697731c371960915461af3a17a0efa7bc",
     "判卷工具/record_helpers.py": "764efbec5bcbc8babe7aedab795763844d5c08fb7d7fa1a0556769b55e5c97dc",
-    "判卷工具/runfiles.py": "e45819cac9d6b6daececf487b5c98c9708acfaa9c22c0c4edaaf9d2974316c43",
-    "判卷工具/run_checks.py": "293451411fdc958a6e69c03d4c762b52524105fdc5420ee9a3c22e277885285c",
+    "判卷工具/runfiles.py": "953ee1c0ab827b302e8c35c99e5dd7c416fc4fcca5f0107ffd061fbc3c724a9c",
+    "判卷工具/run_checks.py": "9610ab6dc9f4427b462beaffec705d27efee2402c755ae54d5098bb847efcde7",
     "判卷工具/student_feedback.py": "3a160fab3782f405f48c408fbc222a1af5f1777391008d8cca4efd89d5a41a95",
     "判卷工具/test_records.py": "24f96b38171c731ac29850805da7018595e77e49d9967542634809f27d6de060",
     "判卷工具/tests/test_geometry.py": "3046118308e9ea60fce42183e71d10e6cb1b0fc75cac8963ddd0081dd8b393ba",
     "判卷工具/tests/test_quality.py": "adb8b1ccae199cd74b3b4eaff486f2528e1b339a45e9117c20ead23693ae3fda",
+    "判卷工具/tests/test_workflow.py": "c8f54ea96a6e3c8ea86c540dec18e2f50ae6d83c99efcd0379437a6d0a5aed79",
     "判卷工具/tests/__init__.py": "db53f43e055743ffc7d106be9b6aee31f4ff251106e51832c3c00d7a829882cc"
   }
 }
