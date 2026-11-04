@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "REPLACE_ME",
+  "assignment_version": "1.0",
+  "path_base": "workspace_root",
+  "input_dir": null,
+  "problem_source": {
+    "path": null,
+    "sha256": null
+  },
+  "rubric": {
+    "path": null,
+    "version": null,
+    "sha256": null
+  },
+  "host_profile": null,
+  "question_ids": [],
+  "scoring": {
+    "model": "deduction_units",
+    "initial_score": null,
+    "floor_score": null,
+    "unit_value": null,
+    "substantive_issue_units": null,
+    "minor_issue_units": null,
+    "partial_missing_units": null,
+    "cascade_policy": null,
+    "question_rules": {}
+  },
+  "review_policy": {
+    "all_deductions": null,
+    "all_missing": null,
+    "all_score_relevant_uncertainty": null,
+    "no_deduction_sample_fraction": null,
+    "no_deduction_sample_min": null,
+    "calibration_independent_full_review": null
+  },
+  "calibration": {
+    "maximum_submissions": null,
+    "candidate_files": [],
+    "suggested_files": [],
+    "mixed_layout_file": null,
+    "unverified_branches": []
+  },
+  "outputs": {
+    "run_root": null,
+    "feedback_pdf": true,
+    "annotated_pdf": "optional",
+    "language": "zh-CN",
+    "summary_encoding": "utf-8-sig"
+  },
+  "calibration_edges": [],
+  "notes": [
+    "此模板故意不提供评分默认值；全部必要空值填妥并校验后才能评分。",
+    "host_profile应引用当前机器填写并验证的本地环境文件，不沿用历史个人路径。",
+    "problem_source是单个材料入口；题目、参考答案及附件另逐项登记哈希并冻结，不能遗漏分开的答案文件。",
+    "calibration字段的存在不表示每次必须教师试判；按用户实际要求设置scope的calibration_gate。",
+    "当前Schema只支持deduction_units；额外题目元数据、模型策略及材料清单须使用独立过程文件或先版本化扩展契约。"
+  ]
+}

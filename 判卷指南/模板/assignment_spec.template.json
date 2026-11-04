@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "REPLACE_ME",
+  "assignment_version": "1.0",
+  "assignment_title": "待填写课程和作业名称",
+  "course_profile": "判卷指南/课程/随机过程/scoring.json",
+  "input_dir": "作业",
+  "problem_source": "题目及答案/待填写题目入口.md",
+  "rubric": "判卷指南/作业/REPLACE_ME/评分细则.md",
+  "rubric_version": "1.0",
+  "materials": [],
+  "question_ids": [],
+  "scoring": {
+    "initial_score": null,
+    "floor_score": null,
+    "partial_missing_units": null,
+    "missing_units": null
+  },
+  "question_overrides": {},
+  "requirements": []
+}

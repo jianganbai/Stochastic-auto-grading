@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "profile_id": "stochastic-processes-course-v1",
+  "authorized_on": "2026-11-03",
+  "authorization": "课程助教明确要求：后续几次作业以0.5分为扣分基准、每题至多1.5分、因果错误只扣一次、不影响求解逻辑的笔误标出但不扣分；单题可有特殊标准。",
+  "scoring": {
+    "unit_value": "0.5",
+    "max_units": 3,
+    "substantive_issue_units": 1,
+    "minor_issue_units": 0,
+    "cascade_policy": "root_once_per_question"
+  },
+  "review_policy": {
+    "all_deductions": true,
+    "all_missing": true,
+    "all_score_relevant_uncertainty": true,
+    "no_deduction_sample_fraction": "0.10",
+    "no_deduction_sample_min": 3,
+    "calibration_independent_full_review": true
+  },
+  "workflow_policy": {
+    "zero_unit_errors_require_fact_review": true,
+    "error_occurrences_recorded_before_causal_grouping": true,
+    "final_expression_and_valid_derivation_checked_separately": true
+  },
+  "assignment_must_supply": ["initial_score", "floor_score", "partial_missing_units", "missing_units", "question_ids", "requirements", "materials", "authorization_scope"],
+  "review_policy_note": "复核及抽样为本框架沿用的执行策略；若教师调整，先显式适配和记录，不改变分值本身。"
+}

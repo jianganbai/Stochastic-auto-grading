@@ -1,0 +1,148 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "synthetic-feedback-example",
+  "run_id": "PRESENTATION_ONLY",
+  "submission_id": "EXAMPLE-3",
+  "stage": "final",
+  "source": {
+    "path": "判卷指南/案例/反馈/03-因果与上限/source.pdf",
+    "sha256": "e5f2e5ab98d40c3d1d18983fd7d35d125bd3449d250de49fc48dac208c13231a"
+  },
+  "config_sha256": "ea86f292de9a2faac5c8dee223b220ca1f719b4ca4ac82487c02df973f1acc09",
+  "rubric_sha256": "408167e46e54ea9a02cf869fc6e30a0bfc3b621775373431aa1e55bff5290fa2",
+  "agent_id": "SYNTHETIC_LAYOUT_FIXTURE",
+  "identity": {
+    "student_id": "EXAMPLE-03",
+    "name": "合成示例3",
+    "status": "confirmed"
+  },
+  "reading": {
+    "page_count": 1,
+    "pages_viewed": [],
+    "images_viewed": [],
+    "regions": [
+      {
+        "region_id": "p1",
+        "page_no": 1,
+        "bbox_norm": [
+          0.105,
+          0.18809910808882369,
+          0.895,
+          0.3565319927624017
+        ],
+        "validity": "active",
+        "role": "solution",
+        "reading_order": 1,
+        "replaces": [],
+        "image_path": "判卷指南/案例/反馈/03-因果与上限/pages/page-0001.png",
+        "note": "Synthetic source region; presentation data only."
+      }
+    ]
+  },
+  "questions": [
+    {
+      "question_id": "A",
+      "answer_state": "present",
+      "reading_state": "clear",
+      "region_ids": [
+        "p1"
+      ],
+      "coverage_checked_pages": [],
+      "method_summary": "中间量错误直接传入一处计算，另有三个独立计算错误。",
+      "observations": [],
+      "findings": [
+        {
+          "finding_id": "EXAMPLE-F-1",
+          "root_cause_id": "c",
+          "kind": "mathematical_error",
+          "region_ids": [
+            "p1"
+          ],
+          "description": "起始中间量写成四。",
+          "impact": "该中间量错误并影响随后代入。",
+          "correction": "中间量应取三。",
+          "proposed_units": 1,
+          "applied_units": 1,
+          "applied_reason": "confirmed deduction",
+          "review_state": "confirmed",
+          "review_record_path": "SYNTHETIC_PRESENTATION_ONLY"
+        },
+        {
+          "finding_id": "EXAMPLE-F-2",
+          "root_cause_id": "c",
+          "kind": "mathematical_error",
+          "region_ids": [
+            "p1"
+          ],
+          "description": "直接沿用错误中间量得到八。",
+          "impact": "这是前一错误的直接后果。",
+          "correction": "代入正确中间量后，结果为六。",
+          "proposed_units": 1,
+          "applied_units": 0,
+          "applied_reason": "same root cause; maximum counted once",
+          "review_state": "confirmed",
+          "review_record_path": "SYNTHETIC_PRESENTATION_ONLY"
+        },
+        {
+          "finding_id": "EXAMPLE-F-3",
+          "root_cause_id": "u2",
+          "kind": "mathematical_error",
+          "region_ids": [
+            "p1"
+          ],
+          "description": "二加二写成五。",
+          "impact": "这一计算独立出错。",
+          "correction": "应改为四。",
+          "proposed_units": 1,
+          "applied_units": 1,
+          "applied_reason": "confirmed deduction",
+          "review_state": "confirmed",
+          "review_record_path": "SYNTHETIC_PRESENTATION_ONLY"
+        },
+        {
+          "finding_id": "EXAMPLE-F-4",
+          "root_cause_id": "u3",
+          "kind": "mathematical_error",
+          "region_ids": [
+            "p1"
+          ],
+          "description": "三加三写成七。",
+          "impact": "这一计算独立出错。",
+          "correction": "应改为六。",
+          "proposed_units": 1,
+          "applied_units": 1,
+          "applied_reason": "confirmed deduction",
+          "review_state": "confirmed",
+          "review_record_path": "SYNTHETIC_PRESENTATION_ONLY"
+        },
+        {
+          "finding_id": "EXAMPLE-F-5",
+          "root_cause_id": "u4",
+          "kind": "mathematical_error",
+          "region_ids": [
+            "p1"
+          ],
+          "description": "四加四写成九。",
+          "impact": "这一计算独立出错。",
+          "correction": "应改为八。",
+          "proposed_units": 1,
+          "applied_units": 0,
+          "applied_reason": "question cap reached or truncated",
+          "review_state": "confirmed",
+          "review_record_path": "SYNTHETIC_PRESENTATION_ONLY"
+        }
+      ],
+      "uncertainties": [],
+      "question_review_state": "passed",
+      "final_units": 3
+    }
+  ],
+  "release": {
+    "state": "ready",
+    "score": "8.5",
+    "deduction_units": 3,
+    "review_records": [],
+    "feedback_pdf": null,
+    "annotated_pdf": null
+  }
+}

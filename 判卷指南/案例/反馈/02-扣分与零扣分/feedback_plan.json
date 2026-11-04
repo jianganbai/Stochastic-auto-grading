@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.1",
+  "assignment_id": "synthetic-feedback-example",
+  "run_id": "PRESENTATION_ONLY",
+  "submission_id": "EXAMPLE-2",
+  "final_record_sha256": "966662654dda84411108fe7768299ade450e6b5e21eb9f33c4dabef7bfb2f4ef",
+  "binding": "file-sha256",
+  "phase": "production",
+  "policy_label": "细则版本 1.0（配置版本 1.0）",
+  "audience": "student",
+  "presentation_version": "student-v2",
+  "questions": {
+    "A": {
+      "method": "分别完成数值计算与模值说明，数值结果错误，模值末行有记号笔误。",
+      "original_fields": {
+        "method_summary": "分别完成数值计算与模值说明，数值结果错误，模值末行有记号笔误。"
+      }
+    }
+  },
+  "findings": {
+    "EXAMPLE-F-1": {
+      "description": "把一加二的结果写成四。",
+      "impact": "该独立计算结果错误。",
+      "correction": "一加二应等于三。",
+      "original_fields": {
+        "description": "把一加二的结果写成四。",
+        "impact": "该独立计算结果错误。",
+        "correction": "一加二应等于三。"
+      },
+      "source_quotes": [],
+      "source_region_ids": [
+        "p1"
+      ],
+      "show_source_images": true,
+      "counting": "本项按已确认的最终单位计入。",
+      "correct_math": "1+2=3"
+    },
+    "EXAMPLE-F-2": {
+      "description": "末行漏写了绝对值符号。",
+      "impact": "前面已正确给出模值，这处笔误不改变计算逻辑。",
+      "correction": "末行补上绝对值符号。",
+      "original_fields": {
+        "description": "末行漏写了绝对值符号。",
+        "impact": "前面已正确给出模值，这处笔误不改变计算逻辑。",
+        "correction": "末行补上绝对值符号。"
+      },
+      "source_quotes": [],
+      "source_region_ids": [
+        "p1"
+      ],
+      "show_source_images": true,
+      "counting": "此处有错误，但未达到扣分标准，不扣分。",
+      "correct_math": "|r|=1"
+    }
+  },
+  "editorial_flags": [],
+  "feedback_title": "学生反馈排版示例（合成）"
+}

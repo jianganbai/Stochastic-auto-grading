@@ -1,0 +1,206 @@
+{
+  "scope": "synthetic presentation examples only; not grading-run QA",
+  "reviewed_at_local": "2026-11-04",
+  "reviewer": "current root assistant",
+  "all_listed_pages_received_and_inspected": true,
+  "inspection_method": "Current PDF pages rendered through PyMuPDF at 1100px long edge; each complete page visually inspected. Distributed evidence/preview images use the original render resolution.",
+  "checked": [
+    "Chinese glyphs",
+    "formulas",
+    "evidence content and cropping",
+    "page breaks and margins",
+    "zero-unit explanation",
+    "causal and cap explanations",
+    "annotation location"
+  ],
+  "student_data_used": false,
+  "assignment_trials_executed": false,
+  "status": "passed",
+  "documents": [
+    {
+      "path": "判卷指南/案例/反馈/01-无问题/source.pdf",
+      "sha256": "582800e9f484f12ab2d262da77806d7348f3cad6ae8dcb9ced61daf2fc7ecb57",
+      "page_count": 1,
+      "visually_inspected_pages": [
+        1
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "c27dbd2a2d4e5380ba3d1bc3cf4247c643e618469a5fb1922e649d69ac1d5940"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/01-无问题/pages/page-0001.png": "5896a04e9bbbee282ccd80a2fe77f08708a4e3b466c740ffa5ff173d5ae318ca"
+      },
+      "visual_issues": []
+    },
+    {
+      "path": "判卷指南/案例/反馈/01-无问题/feedback.pdf",
+      "sha256": "f7780fd8e8168f2d7d7107ceeabfd73f1b0c90e3dce1a96989123a6722e34f0e",
+      "page_count": 1,
+      "visually_inspected_pages": [
+        1
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "3018eec6ea572eae636e4332a9ab86ac3dee0fbb88171a9c051dcddb63d88675"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/01-无问题/feedback_preview/page-0001.png": "a7a610b587a3b7e878fc4621e32e57784020e94935191666158fea05aeff03a8"
+      },
+      "visual_issues": []
+    },
+    {
+      "path": "判卷指南/案例/反馈/02-扣分与零扣分/source.pdf",
+      "sha256": "5b986b7dcb3da6562a24a91beec5cc8f95cc7168d177efc65e183d7a35cd0212",
+      "page_count": 1,
+      "visually_inspected_pages": [
+        1
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "c2b4c2487857f44a85f1da3ba4abcaaf6dc36b82f74021e61681d00858dcbb0d"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/02-扣分与零扣分/pages/page-0001.png": "cf7149d7a70bac6a971e28cb744e143ade3f387768c82ec3e62c24f9c8366b1b"
+      },
+      "visual_issues": []
+    },
+    {
+      "path": "判卷指南/案例/反馈/02-扣分与零扣分/feedback.pdf",
+      "sha256": "82386a9691c9b031ba3d7ed4408f13f2d9af86bcd0db30f0a876937e26a6cd02",
+      "page_count": 1,
+      "visually_inspected_pages": [
+        1
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "a18a2954159be284861b70a619a12500c548663468e1fe1d5258a4c2cdefc59b"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/02-扣分与零扣分/feedback_preview/page-0001.png": "b9fab55b55bbf8a74eeb8ad9e7f154651f2bcdafbc40d180249470dbf1f79cba"
+      },
+      "visual_issues": []
+    },
+    {
+      "path": "判卷指南/案例/反馈/02-扣分与零扣分/annotated.pdf",
+      "sha256": "9b53598f59dcdecd7a6e367db8c4adff4587c64fbe8922e711fb541e00bb7502",
+      "page_count": 1,
+      "visually_inspected_pages": [
+        1
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "7d66688c2bb95b9c90b0d7eef9459746e3d1a04196efac956d622c3755b8adfd"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/02-扣分与零扣分/annotated-preview-0001.png": "876000648b655a4f48272a7312f2e3dd8137ca37fe45fec7ed412419930751c5"
+      },
+      "visual_issues": []
+    },
+    {
+      "path": "判卷指南/案例/反馈/03-因果与上限/source.pdf",
+      "sha256": "e5f2e5ab98d40c3d1d18983fd7d35d125bd3449d250de49fc48dac208c13231a",
+      "page_count": 1,
+      "visually_inspected_pages": [
+        1
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "356fc0b4003ad8b80f57edcae00a980c539827bcde439ffb83f2fd1963532395"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/03-因果与上限/pages/page-0001.png": "54824b3589d7bf7c51a75082633565d58e261e815e9d8d90725e922466647a1a"
+      },
+      "visual_issues": []
+    },
+    {
+      "path": "判卷指南/案例/反馈/03-因果与上限/feedback.pdf",
+      "sha256": "621a7c67b677de53c63d29f4389d354adfa2b8dafffa6cad68a6aa04b3597d50",
+      "page_count": 2,
+      "visually_inspected_pages": [
+        1,
+        2
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "9ed1e56a237067588408fee18ea96bbe5ae7dced7428e403bbfaac6c3f140aac"
+        },
+        {
+          "page": 2,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "c1e58c693d81d72e3a39477cdddf855d28fd539eff7395dd71dd0dd67d51bf00"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/03-因果与上限/feedback_preview/page-0001.png": "1c8ac42d9f6c6f6819e2644d6758a41488cc2cae4e02cfbc0fa7bbf494457d4a",
+        "判卷指南/案例/反馈/03-因果与上限/feedback_preview/page-0002.png": "8a02dbfc2a68e228b04ecdf42c3b8118eaf9032bfc8791f22da9cbc22600f3b8"
+      },
+      "visual_issues": []
+    },
+    {
+      "path": "判卷指南/案例/反馈/04-跨页公式/source.pdf",
+      "sha256": "c6976951293703891dc2997fb93dad7bd711478f0b26f963b74170d8fedeb808",
+      "page_count": 2,
+      "visually_inspected_pages": [
+        1,
+        2
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "a158474960b455c9334de57ff8e3fb0a68340b0b419fd269a981592b0838a54c"
+        },
+        {
+          "page": 2,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "cb394f58d8f77e2fa963c3f98dc54fe838bc43c6451ad5af6734a7b5efb2a917"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/04-跨页公式/pages/page-0001.png": "de248af3b868b1b0fcd2ee0da4f837d157f626bea1c82934f7f585b22fe42909",
+        "判卷指南/案例/反馈/04-跨页公式/pages/page-0002.png": "9a9640de393c8e72ca8532dabafac82bb656a5dd901f783c7f8f8e220ebda467"
+      },
+      "visual_issues": []
+    },
+    {
+      "path": "判卷指南/案例/反馈/04-跨页公式/feedback.pdf",
+      "sha256": "c4e1b3deedf3f889e172d84eff3de3460be3ed0b4abe04ab01866ea00959a24b",
+      "page_count": 1,
+      "visually_inspected_pages": [
+        1
+      ],
+      "inspected_renderings": [
+        {
+          "page": 1,
+          "inspected_render_long_edge_px": 1100,
+          "inspected_render_sha256": "14c19ecde70d3bdc09c1afb365c3ea2390e529f7a0fbe38423b1e3dc0b79240f"
+        }
+      ],
+      "distributed_previews": {
+        "判卷指南/案例/反馈/04-跨页公式/feedback_preview/page-0001.png": "7327df2eabaff4d431f5cf1c4e25caa87b192ebb440986c3ce231f1f2d2e157e"
+      },
+      "visual_issues": []
+    }
+  ]
+}

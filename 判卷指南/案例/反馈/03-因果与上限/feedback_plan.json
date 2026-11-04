@@ -1,0 +1,109 @@
+{
+  "schema_version": "1.1",
+  "assignment_id": "synthetic-feedback-example",
+  "run_id": "PRESENTATION_ONLY",
+  "submission_id": "EXAMPLE-3",
+  "final_record_sha256": "91d3afe55a368d2aed29d4fd956f117e49d055ec30a62d5f7c99eab7da9bbee0",
+  "binding": "file-sha256",
+  "phase": "production",
+  "policy_label": "细则版本 1.0（配置版本 1.0）",
+  "audience": "student",
+  "presentation_version": "student-v2",
+  "questions": {
+    "A": {
+      "method": "中间量错误直接传入一处计算，另有三个独立计算错误。",
+      "original_fields": {
+        "method_summary": "中间量错误直接传入一处计算，另有三个独立计算错误。"
+      }
+    }
+  },
+  "findings": {
+    "EXAMPLE-F-1": {
+      "description": "起始中间量写成四。",
+      "impact": "该中间量错误并影响随后代入。",
+      "correction": "中间量应取三。",
+      "original_fields": {
+        "description": "起始中间量写成四。",
+        "impact": "该中间量错误并影响随后代入。",
+        "correction": "中间量应取三。"
+      },
+      "source_quotes": [],
+      "source_region_ids": [
+        "p1"
+      ],
+      "show_source_images": true,
+      "counting": "本项按已确认的最终单位计入。",
+      "correct_math": "c=3"
+    },
+    "EXAMPLE-F-2": {
+      "description": "直接沿用错误中间量得到八。",
+      "impact": "这是前一错误的直接后果。",
+      "correction": "代入正确中间量后，结果为六。",
+      "original_fields": {
+        "description": "直接沿用错误中间量得到八。",
+        "impact": "这是前一错误的直接后果。",
+        "correction": "代入正确中间量后，结果为六。"
+      },
+      "source_quotes": [],
+      "source_region_ids": [
+        "p1"
+      ],
+      "show_source_images": true,
+      "counting": "同题同根源已计入另一项，本项不重复扣分。",
+      "correct_math": "2c=6"
+    },
+    "EXAMPLE-F-3": {
+      "description": "二加二写成五。",
+      "impact": "这一计算独立出错。",
+      "correction": "应改为四。",
+      "original_fields": {
+        "description": "二加二写成五。",
+        "impact": "这一计算独立出错。",
+        "correction": "应改为四。"
+      },
+      "source_quotes": [],
+      "source_region_ids": [
+        "p1"
+      ],
+      "show_source_images": true,
+      "counting": "本项按已确认的最终单位计入。",
+      "correct_math": "2+2=4"
+    },
+    "EXAMPLE-F-4": {
+      "description": "三加三写成七。",
+      "impact": "这一计算独立出错。",
+      "correction": "应改为六。",
+      "original_fields": {
+        "description": "三加三写成七。",
+        "impact": "这一计算独立出错。",
+        "correction": "应改为六。"
+      },
+      "source_quotes": [],
+      "source_region_ids": [
+        "p1"
+      ],
+      "show_source_images": true,
+      "counting": "本项按已确认的最终单位计入。",
+      "correct_math": "3+3=6"
+    },
+    "EXAMPLE-F-5": {
+      "description": "四加四写成九。",
+      "impact": "这一计算独立出错。",
+      "correction": "应改为八。",
+      "original_fields": {
+        "description": "四加四写成九。",
+        "impact": "这一计算独立出错。",
+        "correction": "应改为八。"
+      },
+      "source_quotes": [],
+      "source_region_ids": [
+        "p1"
+      ],
+      "show_source_images": true,
+      "counting": "本题已达扣分上限，本项不追加扣分。",
+      "correct_math": "4+4=8"
+    }
+  },
+  "editorial_flags": [],
+  "feedback_title": "学生反馈排版示例（合成）"
+}

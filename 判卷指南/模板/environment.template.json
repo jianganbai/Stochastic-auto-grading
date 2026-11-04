@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "profile_id": "REPLACE_ME",
+  "verified_on": null,
+  "operating_system": null,
+  "shell": null,
+  "conda_env": null,
+  "conda_executable": null,
+  "python_executable": null,
+  "python_version_verified": null,
+  "packages_verified": {},
+  "system_tools": {
+    "xelatex": null,
+    "pdftoppm": null,
+    "pdftotext": null,
+    "pdfinfo": null,
+    "node": null
+  },
+  "chinese_font": null,
+  "pdf_artifact_marker_script": null,
+  "max_concurrent_agents_including_coordinator": null,
+  "model_policy": "按任务指定或继承；遵守当前用户要求并记录实际设置",
+  "reasoning_policy": "按任务指定或继承；遵守当前用户要求并记录实际设置",
+  "render_default_long_edge_px": 2600,
+  "verification_record": null
+}

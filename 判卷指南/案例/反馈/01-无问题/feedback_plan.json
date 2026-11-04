@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.1",
+  "assignment_id": "synthetic-feedback-example",
+  "run_id": "PRESENTATION_ONLY",
+  "submission_id": "EXAMPLE-1",
+  "final_record_sha256": "b2eb1a89dba485aba4bbe6a0b4530142dff25dd92d81bc5e6473cab66a226d0d",
+  "binding": "file-sha256",
+  "phase": "production",
+  "policy_label": "细则版本 1.0（配置版本 1.0）",
+  "audience": "student",
+  "presentation_version": "student-v2",
+  "questions": {
+    "A": {
+      "method": "直接计算得到正确结果。",
+      "original_fields": {
+        "method_summary": "直接计算得到正确结果。"
+      }
+    }
+  },
+  "findings": {},
+  "editorial_flags": [],
+  "feedback_title": "学生反馈排版示例（合成）"
+}

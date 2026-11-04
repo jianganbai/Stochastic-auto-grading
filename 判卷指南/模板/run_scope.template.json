@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "REPLACE_ME",
+  "phase": "documentation",
+  "authorization_note": "模板默认仅整理资料；请按用户最新明确指令填写本轮阶段和范围。",
+  "selection": {
+    "kind": "none",
+    "files": []
+  },
+  "maximum_submissions": 0,
+  "allow_grading": false,
+  "allow_feedback_generation": false,
+  "calibration_gate": "not_requested",
+  "teacher_gate_note": null
+}

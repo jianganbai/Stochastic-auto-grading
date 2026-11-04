@@ -1,0 +1,1 @@
+Synthetic record-validation fixture. Question identifiers are arbitrary labels; no student data.

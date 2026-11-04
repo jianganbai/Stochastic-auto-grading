@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-grading:run-scope:1.0",
+  "title": "run-scope",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "enum": [
+        "1.0"
+      ]
+    },
+    "assignment_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "phase": {
+      "enum": [
+        "documentation",
+        "implementation",
+        "calibration",
+        "production"
+      ]
+    },
+    "authorization_note": {
+      "type": "string",
+      "minLength": 1
+    },
+    "selection": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "none",
+            "allowlist",
+            "all_in_input_dir"
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "kind",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "maximum_submissions": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "allow_grading": {
+      "type": "boolean"
+    },
+    "allow_feedback_generation": {
+      "type": "boolean"
+    },
+    "calibration_gate": {
+      "enum": [
+        "not_requested",
+        "required",
+        "satisfied"
+      ]
+    },
+    "teacher_gate_note": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "assignment_id",
+    "phase",
+    "authorization_note",
+    "selection",
+    "maximum_submissions",
+    "allow_grading",
+    "allow_feedback_generation",
+    "calibration_gate",
+    "teacher_gate_note"
+  ],
+  "additionalProperties": false
+}

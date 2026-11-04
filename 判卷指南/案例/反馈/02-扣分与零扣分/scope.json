@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "synthetic-feedback-example",
+  "phase": "production",
+  "authorization_note": "Synthetic presentation generation only; not authorization for any student grading.",
+  "selection": {
+    "kind": "allowlist",
+    "files": [
+      "判卷指南/案例/反馈/02-扣分与零扣分/source.pdf"
+    ]
+  },
+  "maximum_submissions": 1,
+  "allow_grading": true,
+  "allow_feedback_generation": true,
+  "calibration_gate": "not_requested",
+  "teacher_gate_note": null
+}

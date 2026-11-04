@@ -1,0 +1,83 @@
+{
+  "presentation_version": "student-v2",
+  "findings": [
+    {
+      "question_id": "A",
+      "finding_id": "EXAMPLE-F-1",
+      "student_label": "错误1",
+      "heading": "错误1（扣0.5分）",
+      "applied_units": 1,
+      "figure_labels": [
+        "图A-1"
+      ],
+      "kind": "mathematical_error"
+    },
+    {
+      "question_id": "A",
+      "finding_id": "EXAMPLE-F-2",
+      "student_label": "错误2",
+      "heading": "错误2（不扣分）",
+      "applied_units": 0,
+      "figure_labels": [
+        "图A-1"
+      ],
+      "kind": "mathematical_error"
+    },
+    {
+      "question_id": "A",
+      "finding_id": "EXAMPLE-F-3",
+      "student_label": "错误3",
+      "heading": "错误3（扣0.5分）",
+      "applied_units": 1,
+      "figure_labels": [
+        "图A-1"
+      ],
+      "kind": "mathematical_error"
+    },
+    {
+      "question_id": "A",
+      "finding_id": "EXAMPLE-F-4",
+      "student_label": "错误4",
+      "heading": "错误4（扣0.5分）",
+      "applied_units": 1,
+      "figure_labels": [
+        "图A-1"
+      ],
+      "kind": "mathematical_error"
+    },
+    {
+      "question_id": "A",
+      "finding_id": "EXAMPLE-F-5",
+      "student_label": "错误5",
+      "heading": "错误5（不扣分）",
+      "applied_units": 0,
+      "figure_labels": [
+        "图A-1"
+      ],
+      "kind": "mathematical_error"
+    }
+  ],
+  "figures": [
+    {
+      "label": "图A-1",
+      "name": "figure-A-1.png",
+      "region_id": "p1",
+      "page_no": 1,
+      "bbox_norm": [
+        0.105,
+        0.18809910808882369,
+        0.895,
+        0.3565319927624017
+      ],
+      "pixel_crop": [
+        178,
+        468,
+        1661,
+        948
+      ],
+      "source_page": "判卷指南/案例/反馈/03-因果与上限/pages/page-0001.png",
+      "source_page_sha256": "54824b3589d7bf7c51a75082633565d58e261e815e9d8d90725e922466647a1a",
+      "image_sha256": "50eb9521bbcfc43b1ceba22f39fb79f4b31d84711ac3a246fa005c6fae5b7973"
+    }
+  ]
+}

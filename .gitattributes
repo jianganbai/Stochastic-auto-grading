@@ -1,0 +1,8 @@
+*.py text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.json -text
+*.tex -text
+*.pdf binary
+*.png binary
+判卷工具/tests/fixtures/* -text

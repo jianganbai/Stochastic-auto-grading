@@ -1,0 +1,50 @@
+{
+  "presentation_version": "student-v2",
+  "findings": [
+    {
+      "question_id": "A",
+      "finding_id": "EXAMPLE-F-1",
+      "student_label": "错误1",
+      "heading": "错误1（扣0.5分）",
+      "applied_units": 1,
+      "figure_labels": [
+        "图A-1"
+      ],
+      "kind": "mathematical_error"
+    },
+    {
+      "question_id": "A",
+      "finding_id": "EXAMPLE-F-2",
+      "student_label": "错误2",
+      "heading": "错误2（不扣分）",
+      "applied_units": 0,
+      "figure_labels": [
+        "图A-1"
+      ],
+      "kind": "minor_note"
+    }
+  ],
+  "figures": [
+    {
+      "label": "图A-1",
+      "name": "figure-A-1.png",
+      "region_id": "p1",
+      "page_no": 1,
+      "bbox_norm": [
+        0.105,
+        0.18809910808882369,
+        0.895,
+        0.3565319927624017
+      ],
+      "pixel_crop": [
+        178,
+        468,
+        1661,
+        948
+      ],
+      "source_page": "判卷指南/案例/反馈/02-扣分与零扣分/pages/page-0001.png",
+      "source_page_sha256": "cf7149d7a70bac6a971e28cb744e143ade3f387768c82ec3e62c24f9c8366b1b",
+      "image_sha256": "3ee00e2f10273832d147a484c07c9ada8074dbb9c0324f36ca88d10a651f390d"
+    }
+  ]
+}

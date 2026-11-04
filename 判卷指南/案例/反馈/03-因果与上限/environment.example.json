@@ -1,0 +1,7 @@
+{
+  "system_tools": {
+    "xelatex": "xelatex"
+  },
+  "latex_cjk_font": null,
+  "note": "Presentation example; use your local verified environment when regenerating."
+}

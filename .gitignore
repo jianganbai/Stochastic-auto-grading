@@ -1,0 +1,46 @@
+# 用户输入及学生身份/成绩/运行证据；默认不加入可复用仓库
+/题目及答案/*
+!/题目及答案/.gitkeep
+/作业/*
+!/作业/.gitkeep
+/批阅运行/*
+!/批阅运行/.gitkeep
+/output/*
+!/output/.gitkeep
+/tmp/*
+!/tmp/.gitkeep
+/判卷指南/作业/*
+!/判卷指南/作业/.gitkeep
+
+# 本地机器配置和历史验证报告
+/判卷指南/本机/environment.json
+/判卷指南/本机/environment.local.json
+/判卷指南/校验记录*.json
+*.local.json
+
+# 本工作区根目录的原始上传/导出包
+/*.zip
+/*.7z
+/*.rar
+/*.xls
+/*.xlsx
+/*.pdf
+
+# 环境、缓存与凭据
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+Thumbs.db
+
+# Regenerable TeX build logs and controller lock
+*.aux
+*.log
+*.out
+*.synctex.gz
+.controller.lock

@@ -1,0 +1,13 @@
+{
+  "number": 2,
+  "sid": "EXAMPLE-2",
+  "name": "合成示例2",
+  "page_count": 1,
+  "pdf_sha256": "82386a9691c9b031ba3d7ed4408f13f2d9af86bcd0db30f0a876937e26a6cd02",
+  "final_sha256": "966662654dda84411108fe7768299ade450e6b5e21eb9f33c4dabef7bfb2f4ef",
+  "plan_sha256": "ea736d04ecd01724743fe316ed85b6962f3a5725ef414136b83072a98a2c126b",
+  "figure_count": 1,
+  "finding_count": 2,
+  "score": "9.5",
+  "qa_state": "visual_review_required"
+}

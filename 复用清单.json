@@ -1,0 +1,169 @@
+{
+  "scope": "provenance only; no dependency on original workspace",
+  "date_local": "2026-11-04",
+  "unchanged_count": 15,
+  "adapted_count": 8,
+  "files": [
+    {
+      "source_path_at_creation": "AGENTS.md",
+      "target_path": "AGENTS.md",
+      "original_sha256": "a26785a5043848375178f959494694539659aab32c99ff21bfdc389ee818efa8",
+      "current_sha256": "a26785a5043848375178f959494694539659aab32c99ff21bfdc389ee818efa8",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷工具/feedback.py",
+      "target_path": "判卷工具/feedback.py",
+      "original_sha256": "79aa59e27c3d40baefacd15898dbb9ee827980e50b95be00abd50d0bf43dfe91",
+      "current_sha256": "ce5b58f8430204ab9bd3304ded0fbfb0f57651da7f8e18debb6f7b7af159aba5",
+      "relationship": "copied and adapted"
+    },
+    {
+      "source_path_at_creation": "判卷工具/output_tools.py",
+      "target_path": "判卷工具/output_tools.py",
+      "original_sha256": "38e23f8b48f2df3a23b2ff17c39512dbc901bca6b0b625a9588ddf348d10b23b",
+      "current_sha256": "ac5381ccf50bea93b6f53eb4aad765bfd1253ffb66f83aacbc91bb0211ba97b7",
+      "relationship": "copied and adapted"
+    },
+    {
+      "source_path_at_creation": "判卷工具/provisional.py",
+      "target_path": "判卷工具/provisional.py",
+      "original_sha256": "3b2e2b9a2666a56b4a8612d4712063a10be171805c612758bac98f9e6b122e6d",
+      "current_sha256": "3b2e2b9a2666a56b4a8612d4712063a10be171805c612758bac98f9e6b122e6d",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷工具/record_helpers.py",
+      "target_path": "判卷工具/record_helpers.py",
+      "original_sha256": "764efbec5bcbc8babe7aedab795763844d5c08fb7d7fa1a0556769b55e5c97dc",
+      "current_sha256": "764efbec5bcbc8babe7aedab795763844d5c08fb7d7fa1a0556769b55e5c97dc",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷工具/records.py",
+      "target_path": "判卷工具/records.py",
+      "original_sha256": "9464f3a9363ccfa5c56e3149fea3329697731c371960915461af3a17a0efa7bc",
+      "current_sha256": "9464f3a9363ccfa5c56e3149fea3329697731c371960915461af3a17a0efa7bc",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷工具/student_feedback.py",
+      "target_path": "判卷工具/student_feedback.py",
+      "original_sha256": "97e6ef2e0fdac96c217ce4c096b0ccab00f11641a6c619200d9a053a0a22bc0a",
+      "current_sha256": "3a160fab3782f405f48c408fbc222a1af5f1777391008d8cca4efd89d5a41a95",
+      "relationship": "copied and adapted"
+    },
+    {
+      "source_path_at_creation": "判卷工具/test_records.py",
+      "target_path": "判卷工具/test_records.py",
+      "original_sha256": "b9cda1a5c455395cba69a07a5eab5fbab584146cf2bc067ad567e8fa854d2529",
+      "current_sha256": "24f96b38171c731ac29850805da7018595e77e49d9967542634809f27d6de060",
+      "relationship": "copied and adapted"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/README.md",
+      "target_path": "判卷指南/模板/README.md",
+      "original_sha256": "65ec175475d3e4491f7240fd3f515fb6bb8b9a4551226724b35099af16df00a2",
+      "current_sha256": "249e88ef71f199b3ad5f1fe5c0d8b038951ac74a4f2ecad26e5614a752ec7ac3",
+      "relationship": "copied and adapted"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/assignment.template.json",
+      "target_path": "判卷指南/模板/assignment.template.json",
+      "original_sha256": "bee60bdeff43281ed8320c4cc86d2cf42007d9d27c270feaaf2d6fc015413ff6",
+      "current_sha256": "bee60bdeff43281ed8320c4cc86d2cf42007d9d27c270feaaf2d6fc015413ff6",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/environment.template.json",
+      "target_path": "判卷指南/模板/environment.template.json",
+      "original_sha256": "b02259d26df43ad1d0326654f2d6be3845e1ade42f0cec96981a3710f117df84",
+      "current_sha256": "b02259d26df43ad1d0326654f2d6be3845e1ade42f0cec96981a3710f117df84",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/review.example.json",
+      "target_path": "判卷指南/模板/review.example.json",
+      "original_sha256": "880b90fe46bc66b2e1591f6b6bebd40d4a5dd080352aa22acb6ff1d70ae30e15",
+      "current_sha256": "880b90fe46bc66b2e1591f6b6bebd40d4a5dd080352aa22acb6ff1d70ae30e15",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/run_scope.template.json",
+      "target_path": "判卷指南/模板/run_scope.template.json",
+      "original_sha256": "8b5d632f762edc5c0700c4332f7aacccab8fc07660f254fa06c5031d0c0c6325",
+      "current_sha256": "8b5d632f762edc5c0700c4332f7aacccab8fc07660f254fa06c5031d0c0c6325",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/student_record.example.json",
+      "target_path": "判卷指南/模板/student_record.example.json",
+      "original_sha256": "182fe8c53ba67a88b85d7b4c351c2eebc548c39a7fcd481eb1e9cb1baf393e03",
+      "current_sha256": "182fe8c53ba67a88b85d7b4c351c2eebc548c39a7fcd481eb1e9cb1baf393e03",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/恢复交接.template.md",
+      "target_path": "判卷指南/模板/恢复交接.template.md",
+      "original_sha256": "e02eca805ca8c860fb8ed07af047f2b26560ed6ffffa900e44fb5788d86bbc2f",
+      "current_sha256": "e02eca805ca8c860fb8ed07af047f2b26560ed6ffffa900e44fb5788d86bbc2f",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/裁定案例.template.md",
+      "target_path": "判卷指南/模板/裁定案例.template.md",
+      "original_sha256": "92438fa6dac021812db1a69947dba71c2adab5bd0cc9b356d394f279113df469",
+      "current_sha256": "92438fa6dac021812db1a69947dba71c2adab5bd0cc9b356d394f279113df469",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/模板/题目核对与评分细则.template.md",
+      "target_path": "判卷指南/模板/题目核对与评分细则.template.md",
+      "original_sha256": "8dfaf23f0fbe43ad4ecc5d595cd03e3da2f06ec9e83c8b6bd158daa0837f788c",
+      "current_sha256": "ca2ec39a690b7b2e97eb70c5f435db6f7348d8596403dbe57b0a055c507e6279",
+      "relationship": "copied and adapted"
+    },
+    {
+      "source_path_at_creation": "判卷指南/通用/schemas/assignment.schema.json",
+      "target_path": "判卷指南/通用/schemas/assignment.schema.json",
+      "original_sha256": "24a4bd86a1b7bee20e9280163c2568d3d18c45a8bdc874ae3f0701709b61143b",
+      "current_sha256": "24a4bd86a1b7bee20e9280163c2568d3d18c45a8bdc874ae3f0701709b61143b",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/通用/schemas/review.schema.json",
+      "target_path": "判卷指南/通用/schemas/review.schema.json",
+      "original_sha256": "c9db5ebd9734de01968786ce83119e04e3476de8a9ea1aa8561726b885936df6",
+      "current_sha256": "c9db5ebd9734de01968786ce83119e04e3476de8a9ea1aa8561726b885936df6",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/通用/schemas/run_scope.schema.json",
+      "target_path": "判卷指南/通用/schemas/run_scope.schema.json",
+      "original_sha256": "7e7c40fa2447c4443912b51d7730cb375a780d8e5474dbf12de6ebbeb0e77dc3",
+      "current_sha256": "7e7c40fa2447c4443912b51d7730cb375a780d8e5474dbf12de6ebbeb0e77dc3",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/通用/schemas/student_record.schema.json",
+      "target_path": "判卷指南/通用/schemas/student_record.schema.json",
+      "original_sha256": "b07d819e61ee8da099483c39c2778a4ed42e6f300961b70326be9cb718377bbe",
+      "current_sha256": "b07d819e61ee8da099483c39c2778a4ed42e6f300961b70326be9cb718377bbe",
+      "relationship": "copied unchanged"
+    },
+    {
+      "source_path_at_creation": "判卷指南/通用/模型与资源预算.md",
+      "target_path": "判卷指南/通用/模型与资源预算.md",
+      "original_sha256": "252273510b1c55193e73a2c643d448aac7b23c9d5e1fec371153922948e9d8f2",
+      "current_sha256": "6cf16b09149bc70ced2b17c1463276b04d9a510a51546b6e53c6cb9514aa44f6",
+      "relationship": "copied and adapted"
+    },
+    {
+      "source_path_at_creation": "判卷指南/通用/流程与读卷.md",
+      "target_path": "判卷指南/通用/流程与读卷.md",
+      "original_sha256": "6106c23b04537b87d04ff91d4983d901e7cdf1c7a7d6fb4d5df9299e08509db4",
+      "current_sha256": "5b9115ddbd1d1110ee9c39c1c337201d912687610164706eca5dc9acdde52064",
+      "relationship": "copied and adapted"
+    }
+  ]
+}

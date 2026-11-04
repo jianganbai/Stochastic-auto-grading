@@ -1,0 +1,16 @@
+{
+  "questions": {
+    "A": {
+      "method": "总体均值写成周期积分，但跨页的时间平均缺少归一化。"
+    }
+  },
+  "findings": {
+    "EXAMPLE-F-1": {
+      "description": "时间平均表达式漏掉了归一化因子。",
+      "impact": "未除以观察时长的积分通常不能收敛到周期平均。",
+      "correction": "在积分前补上观察时长的倒数，再按整周期与余段取极限。",
+      "correct_math": "\\lim_{T\\to\\infty}\\frac{1}{T}\\int_0^T S(t)\\,dt=\\frac1L\\int_0^L S(u)\\,du",
+      "show_source_images": true
+    }
+  }
+}

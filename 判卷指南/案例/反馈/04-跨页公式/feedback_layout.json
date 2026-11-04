@@ -1,0 +1,61 @@
+{
+  "presentation_version": "student-v2",
+  "findings": [
+    {
+      "question_id": "A",
+      "finding_id": "EXAMPLE-F-1",
+      "student_label": "错误1",
+      "heading": "错误1（扣0.5分）",
+      "applied_units": 1,
+      "figure_labels": [
+        "图A-1",
+        "图A-2"
+      ],
+      "kind": "mathematical_error"
+    }
+  ],
+  "figures": [
+    {
+      "label": "图A-1",
+      "name": "figure-A-1.png",
+      "region_id": "p1",
+      "page_no": 1,
+      "bbox_norm": [
+        0.105,
+        0.18809910808882369,
+        0.895,
+        0.41380788436546245
+      ],
+      "pixel_crop": [
+        178,
+        468,
+        1661,
+        1097
+      ],
+      "source_page": "判卷指南/案例/反馈/04-跨页公式/pages/page-0001.png",
+      "source_page_sha256": "de248af3b868b1b0fcd2ee0da4f837d157f626bea1c82934f7f585b22fe42909",
+      "image_sha256": "b8c40c1dfdb3b9a9d5a7aa379c7b7dab8f0dd0dfe2ee7927efd4be54981e7392"
+    },
+    {
+      "label": "图A-2",
+      "name": "figure-A-2.png",
+      "region_id": "p2",
+      "page_no": 2,
+      "bbox_norm": [
+        0.105,
+        0.06645615399572234,
+        0.895,
+        0.2346787588612223
+      ],
+      "pixel_crop": [
+        178,
+        151,
+        1661,
+        631
+      ],
+      "source_page": "判卷指南/案例/反馈/04-跨页公式/pages/page-0002.png",
+      "source_page_sha256": "9a9640de393c8e72ca8532dabafac82bb656a5dd901f783c7f8f8e220ebda467",
+      "image_sha256": "23d81c9db210d4a72cdbf46a2becb85bd949916ee780b88b32c7960178da57be"
+    }
+  ]
+}

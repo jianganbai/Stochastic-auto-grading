@@ -1,0 +1,35 @@
+{
+  "examples": [
+    {
+      "example": "01-无问题",
+      "feedback_pages": 1,
+      "source_pages": 1,
+      "feedback_sha256": "f7780fd8e8168f2d7d7107ceeabfd73f1b0c90e3dce1a96989123a6722e34f0e",
+      "scope": "presentation only; no assignment trial"
+    },
+    {
+      "example": "02-扣分与零扣分",
+      "feedback_pages": 1,
+      "source_pages": 1,
+      "feedback_sha256": "82386a9691c9b031ba3d7ed4408f13f2d9af86bcd0db30f0a876937e26a6cd02",
+      "scope": "presentation only; no assignment trial"
+    },
+    {
+      "example": "03-因果与上限",
+      "feedback_pages": 2,
+      "source_pages": 1,
+      "feedback_sha256": "621a7c67b677de53c63d29f4389d354adfa2b8dafffa6cad68a6aa04b3597d50",
+      "scope": "presentation only; no assignment trial"
+    },
+    {
+      "example": "04-跨页公式",
+      "feedback_pages": 1,
+      "source_pages": 2,
+      "feedback_sha256": "c4e1b3deedf3f889e172d84eff3de3460be3ed0b4abe04ab01866ea00959a24b",
+      "scope": "presentation only; no assignment trial"
+    }
+  ],
+  "actual_student_data": false,
+  "assignment_trials_executed": false,
+  "visual_check": "required; see presentation-check.json after inspection"
+}

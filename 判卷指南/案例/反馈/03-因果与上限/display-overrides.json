@@ -1,0 +1,44 @@
+{
+  "questions": {
+    "A": {
+      "method": "中间量错误直接传入一处计算，另有三个独立计算错误。"
+    }
+  },
+  "findings": {
+    "EXAMPLE-F-1": {
+      "description": "起始中间量写成四。",
+      "impact": "该中间量错误并影响随后代入。",
+      "correction": "中间量应取三。",
+      "correct_math": "c=3",
+      "show_source_images": true
+    },
+    "EXAMPLE-F-2": {
+      "description": "直接沿用错误中间量得到八。",
+      "impact": "这是前一错误的直接后果。",
+      "correction": "代入正确中间量后，结果为六。",
+      "correct_math": "2c=6",
+      "show_source_images": true
+    },
+    "EXAMPLE-F-3": {
+      "description": "二加二写成五。",
+      "impact": "这一计算独立出错。",
+      "correction": "应改为四。",
+      "correct_math": "2+2=4",
+      "show_source_images": true
+    },
+    "EXAMPLE-F-4": {
+      "description": "三加三写成七。",
+      "impact": "这一计算独立出错。",
+      "correction": "应改为六。",
+      "correct_math": "3+3=6",
+      "show_source_images": true
+    },
+    "EXAMPLE-F-5": {
+      "description": "四加四写成九。",
+      "impact": "这一计算独立出错。",
+      "correction": "应改为八。",
+      "correct_math": "4+4=8",
+      "show_source_images": true
+    }
+  }
+}

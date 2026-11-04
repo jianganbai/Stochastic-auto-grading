@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "EXAMPLE_ONLY",
+  "run_id": "EXAMPLE_ONLY",
+  "submission_id": "SYNTHETIC_ONLY",
+  "review_id": "EXAMPLE_REVIEW",
+  "reviewer_agent_id": "EXAMPLE_REVIEWER",
+  "initial_record_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "source_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "config_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "rubric_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "questions_reviewed": [
+    "Q_A"
+  ],
+  "images_viewed": [
+    "EXAMPLE_ONLY.png"
+  ],
+  "independent_observations": [
+    "纯合成字段示例；不代表实际复核已经发生。"
+  ],
+  "finding_decisions": [],
+  "question_checks": [
+    {
+      "question_id": "Q_A",
+      "decision": "passed",
+      "comment": "这里只演示无候选问题时的字段形状。"
+    }
+  ],
+  "additional_findings": []
+}

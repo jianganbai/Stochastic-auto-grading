@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.1",
+  "assignment_id": "synthetic-feedback-example",
+  "run_id": "PRESENTATION_ONLY",
+  "submission_id": "EXAMPLE-4",
+  "final_record_sha256": "c1742d93afe127f181472b4705e8d21587d0d0f189e71f5dd09a22ae327ea492",
+  "binding": "file-sha256",
+  "phase": "production",
+  "policy_label": "细则版本 1.0（配置版本 1.0）",
+  "audience": "student",
+  "presentation_version": "student-v2",
+  "questions": {
+    "A": {
+      "method": "总体均值写成周期积分，但跨页的时间平均缺少归一化。",
+      "original_fields": {
+        "method_summary": "总体均值写成周期积分，但跨页的时间平均缺少归一化。"
+      }
+    }
+  },
+  "findings": {
+    "EXAMPLE-F-1": {
+      "description": "时间平均表达式漏掉了归一化因子。",
+      "impact": "未除以观察时长的积分通常不能收敛到周期平均。",
+      "correction": "在积分前补上观察时长的倒数，再按整周期与余段取极限。",
+      "original_fields": {
+        "description": "时间平均表达式漏掉了归一化因子。",
+        "impact": "未除以观察时长的积分通常不能收敛到周期平均。",
+        "correction": "在积分前补上观察时长的倒数，再按整周期与余段取极限。"
+      },
+      "source_quotes": [],
+      "source_region_ids": [
+        "p1",
+        "p2"
+      ],
+      "show_source_images": true,
+      "counting": "本项按已确认的最终单位计入。",
+      "correct_math": "\\lim_{T\\to\\infty}\\frac{1}{T}\\int_0^T S(t)\\,dt=\\frac1L\\int_0^L S(u)\\,du"
+    }
+  },
+  "editorial_flags": [],
+  "feedback_title": "学生反馈排版示例（合成）"
+}

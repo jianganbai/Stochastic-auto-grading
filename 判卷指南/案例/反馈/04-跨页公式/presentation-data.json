@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "synthetic-feedback-example",
+  "run_id": "PRESENTATION_ONLY",
+  "submission_id": "EXAMPLE-4",
+  "stage": "final",
+  "source": {
+    "path": "判卷指南/案例/反馈/04-跨页公式/source.pdf",
+    "sha256": "c6976951293703891dc2997fb93dad7bd711478f0b26f963b74170d8fedeb808"
+  },
+  "config_sha256": "ea86f292de9a2faac5c8dee223b220ca1f719b4ca4ac82487c02df973f1acc09",
+  "rubric_sha256": "408167e46e54ea9a02cf869fc6e30a0bfc3b621775373431aa1e55bff5290fa2",
+  "agent_id": "SYNTHETIC_LAYOUT_FIXTURE",
+  "identity": {
+    "student_id": "EXAMPLE-04",
+    "name": "合成示例4",
+    "status": "confirmed"
+  },
+  "reading": {
+    "page_count": 2,
+    "pages_viewed": [],
+    "images_viewed": [],
+    "regions": [
+      {
+        "region_id": "p1",
+        "page_no": 1,
+        "bbox_norm": [
+          0.105,
+          0.18809910808882369,
+          0.895,
+          0.41380788436546245
+        ],
+        "validity": "active",
+        "role": "solution",
+        "reading_order": 1,
+        "replaces": [],
+        "image_path": "判卷指南/案例/反馈/04-跨页公式/pages/page-0001.png",
+        "note": "Synthetic source region; presentation data only."
+      },
+      {
+        "region_id": "p2",
+        "page_no": 2,
+        "bbox_norm": [
+          0.105,
+          0.06645615399572234,
+          0.895,
+          0.2346787588612223
+        ],
+        "validity": "active",
+        "role": "solution",
+        "reading_order": 2,
+        "replaces": [],
+        "image_path": "判卷指南/案例/反馈/04-跨页公式/pages/page-0002.png",
+        "note": "Synthetic source region; presentation data only."
+      }
+    ]
+  },
+  "questions": [
+    {
+      "question_id": "A",
+      "answer_state": "present",
+      "reading_state": "clear",
+      "region_ids": [
+        "p1",
+        "p2"
+      ],
+      "coverage_checked_pages": [],
+      "method_summary": "总体均值写成周期积分，但跨页的时间平均缺少归一化。",
+      "observations": [],
+      "findings": [
+        {
+          "finding_id": "EXAMPLE-F-1",
+          "root_cause_id": "average",
+          "kind": "mathematical_error",
+          "region_ids": [
+            "p1",
+            "p2"
+          ],
+          "description": "时间平均表达式漏掉了归一化因子。",
+          "impact": "未除以观察时长的积分通常不能收敛到周期平均。",
+          "correction": "在积分前补上观察时长的倒数，再按整周期与余段取极限。",
+          "proposed_units": 1,
+          "applied_units": 1,
+          "applied_reason": "confirmed deduction",
+          "review_state": "confirmed",
+          "review_record_path": "SYNTHETIC_PRESENTATION_ONLY"
+        }
+      ],
+      "uncertainties": [],
+      "question_review_state": "passed",
+      "final_units": 1
+    }
+  ],
+  "release": {
+    "state": "ready",
+    "score": "9.5",
+    "deduction_units": 1,
+    "review_records": [],
+    "feedback_pdf": null,
+    "annotated_pdf": null
+  }
+}

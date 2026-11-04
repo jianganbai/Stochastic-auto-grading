@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "EXAMPLE_ONLY",
+  "run_id": "EXAMPLE_ONLY",
+  "submission_id": "SYNTHETIC_ONLY",
+  "stage": "initial",
+  "source": {
+    "path": "EXAMPLE_ONLY.pdf",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "config_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "rubric_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "agent_id": "EXAMPLE_READER",
+  "identity": {
+    "student_id": null,
+    "name": null,
+    "status": "unverified"
+  },
+  "reading": {
+    "page_count": 1,
+    "pages_viewed": [
+      1
+    ],
+    "images_viewed": [
+      "EXAMPLE_ONLY.png"
+    ],
+    "regions": [
+      {
+        "region_id": "region_active",
+        "page_no": 1,
+        "bbox_norm": [
+          0.1,
+          0.2,
+          0.9,
+          0.4
+        ],
+        "validity": "active",
+        "role": "solution",
+        "reading_order": 0,
+        "replaces": [],
+        "image_path": "EXAMPLE_ONLY.png",
+        "note": "纯合成字段示例；不是实际看图记录。"
+      }
+    ]
+  },
+  "questions": [
+    {
+      "question_id": "Q_A",
+      "answer_state": "present",
+      "reading_state": "clear",
+      "region_ids": [
+        "region_active"
+      ],
+      "coverage_checked_pages": [
+        1
+      ],
+      "method_summary": "合成示例：这里填写学生实际采用的方法。",
+      "observations": [
+        {
+          "region_id": "region_active",
+          "verbatim": "合成示例原式，不代表任何学生作答。",
+          "uncertain": false,
+          "alternatives": []
+        }
+      ],
+      "findings": [],
+      "uncertainties": [],
+      "question_review_state": "pending",
+      "final_units": null
+    }
+  ],
+  "release": {
+    "state": "pending",
+    "score": null,
+    "deduction_units": null,
+    "review_records": [],
+    "feedback_pdf": null,
+    "annotated_pdf": null
+  }
+}

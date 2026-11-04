@@ -1,0 +1,23 @@
+{
+  "questions": {
+    "A": {
+      "method": "分别完成数值计算与模值说明，数值结果错误，模值末行有记号笔误。"
+    }
+  },
+  "findings": {
+    "EXAMPLE-F-1": {
+      "description": "把一加二的结果写成四。",
+      "impact": "该独立计算结果错误。",
+      "correction": "一加二应等于三。",
+      "correct_math": "1+2=3",
+      "show_source_images": true
+    },
+    "EXAMPLE-F-2": {
+      "description": "末行漏写了绝对值符号。",
+      "impact": "前面已正确给出模值，这处笔误不改变计算逻辑。",
+      "correction": "末行补上绝对值符号。",
+      "correct_math": "|r|=1",
+      "show_source_images": true
+    }
+  }
+}

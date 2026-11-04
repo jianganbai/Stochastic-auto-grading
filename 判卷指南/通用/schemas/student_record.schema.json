@@ -1,0 +1,596 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-grading:student-record:1.0",
+  "title": "student-record",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "enum": [
+        "1.0"
+      ]
+    },
+    "assignment_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "submission_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stage": {
+      "enum": [
+        "initial",
+        "final"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "config_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "rubric_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "agent_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "identity": {
+      "type": "object",
+      "properties": {
+        "student_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "unverified",
+            "confirmed",
+            "needs_human"
+          ]
+        }
+      },
+      "required": [
+        "student_id",
+        "name",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "reading": {
+      "type": "object",
+      "properties": {
+        "page_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "pages_viewed": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "images_viewed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/region"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "page_count",
+        "pages_viewed",
+        "images_viewed",
+        "regions"
+      ],
+      "additionalProperties": false
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "answer_state": {
+            "enum": [
+              "present",
+              "missing_candidate",
+              "missing_confirmed"
+            ]
+          },
+          "reading_state": {
+            "enum": [
+              "unread",
+              "clear",
+              "uncertain",
+              "unreadable"
+            ]
+          },
+          "region_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0,
+            "uniqueItems": true
+          },
+          "coverage_checked_pages": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 0,
+            "uniqueItems": true
+          },
+          "method_summary": {
+            "type": "string",
+            "minLength": 0
+          },
+          "observations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "region_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "verbatim": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uncertain": {
+                  "type": "boolean"
+                },
+                "alternatives": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 0
+                }
+              },
+              "required": [
+                "region_id",
+                "verbatim",
+                "uncertain",
+                "alternatives"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/finding"
+            },
+            "minItems": 0
+          },
+          "uncertainties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uncertainty_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "enum": [
+                    "recognition",
+                    "cancellation",
+                    "mapping",
+                    "mathematical",
+                    "policy"
+                  ]
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "region_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 0,
+                  "uniqueItems": true
+                },
+                "score_relevant": {
+                  "type": "boolean"
+                },
+                "resolved": {
+                  "type": "boolean"
+                },
+                "resolution": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "uncertainty_id",
+                "kind",
+                "description",
+                "region_ids",
+                "score_relevant",
+                "resolved",
+                "resolution"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0
+          },
+          "question_review_state": {
+            "enum": [
+              "pending",
+              "passed",
+              "not_selected",
+              "needs_human"
+            ]
+          },
+          "final_units": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "question_id",
+          "answer_state",
+          "reading_state",
+          "region_ids",
+          "coverage_checked_pages",
+          "method_summary",
+          "observations",
+          "findings",
+          "uncertainties",
+          "question_review_state",
+          "final_units"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "release": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "pending",
+            "needs_human",
+            "ready",
+            "final"
+          ]
+        },
+        "score": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+(?:\\.[0-9]+)?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deduction_units": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "review_records": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "feedback_pdf": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "annotated_pdf": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "score",
+        "deduction_units",
+        "review_records",
+        "feedback_pdf",
+        "annotated_pdf"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "assignment_id",
+    "run_id",
+    "submission_id",
+    "stage",
+    "source",
+    "config_sha256",
+    "rubric_sha256",
+    "agent_id",
+    "identity",
+    "reading",
+    "questions",
+    "release"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "region": {
+      "type": "object",
+      "properties": {
+        "region_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "page_no": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "bbox_norm": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "validity": {
+          "enum": [
+            "active",
+            "deleted",
+            "uncertain"
+          ]
+        },
+        "role": {
+          "enum": [
+            "solution",
+            "question_text",
+            "other"
+          ]
+        },
+        "reading_order": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replaces": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "image_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0
+        }
+      },
+      "required": [
+        "region_id",
+        "page_no",
+        "bbox_norm",
+        "validity",
+        "role",
+        "reading_order",
+        "replaces",
+        "image_path",
+        "note"
+      ],
+      "additionalProperties": false
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "finding_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "root_cause_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "mathematical_error",
+            "omitted_requirement",
+            "missing_question",
+            "minor_note",
+            "other"
+          ]
+        },
+        "region_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "impact": {
+          "type": "string",
+          "minLength": 0
+        },
+        "correction": {
+          "type": "string",
+          "minLength": 0
+        },
+        "proposed_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "applied_units": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "applied_reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "review_state": {
+          "enum": [
+            "unreviewed",
+            "confirmed",
+            "rejected",
+            "needs_human",
+            "not_required"
+          ]
+        },
+        "review_record_path": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "finding_id",
+        "root_cause_id",
+        "kind",
+        "region_ids",
+        "description",
+        "impact",
+        "correction",
+        "proposed_units",
+        "applied_units",
+        "applied_reason",
+        "review_state",
+        "review_record_path"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

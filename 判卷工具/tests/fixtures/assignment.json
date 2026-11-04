@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "synthetic-contract-fixture",
+  "assignment_version": "1.0",
+  "path_base": "workspace_root",
+  "input_dir": "synthetic-unused-input",
+  "problem_source": {
+    "path": "判卷工具/tests/fixtures/problem.txt",
+    "sha256": "92a29c09d96697a712de7028bfa8f5a584cbd9435fbf05ba63a8c048bb8ae69b"
+  },
+  "rubric": {
+    "path": "判卷工具/tests/fixtures/rubric.md",
+    "version": "1.0",
+    "sha256": "408167e46e54ea9a02cf869fc6e30a0bfc3b621775373431aa1e55bff5290fa2"
+  },
+  "host_profile": "判卷指南/模板/environment.template.json",
+  "question_ids": [
+    "2",
+    "5",
+    "6",
+    "7",
+    "9",
+    "19"
+  ],
+  "scoring": {
+    "model": "deduction_units",
+    "initial_score": "10",
+    "floor_score": "0",
+    "unit_value": "0.5",
+    "substantive_issue_units": 1,
+    "minor_issue_units": 0,
+    "partial_missing_units": 1,
+    "cascade_policy": "root_once_per_question",
+    "question_rules": {
+      "2": {
+        "max_units": 3,
+        "missing_units": 3
+      },
+      "5": {
+        "max_units": 3,
+        "missing_units": 3
+      },
+      "6": {
+        "max_units": 3,
+        "missing_units": 3
+      },
+      "7": {
+        "max_units": 3,
+        "missing_units": 3
+      },
+      "9": {
+        "max_units": 3,
+        "missing_units": 3
+      },
+      "19": {
+        "max_units": 3,
+        "missing_units": 3
+      }
+    }
+  },
+  "review_policy": {
+    "all_deductions": true,
+    "all_missing": true,
+    "all_score_relevant_uncertainty": true,
+    "no_deduction_sample_fraction": "0.10",
+    "no_deduction_sample_min": 3,
+    "calibration_independent_full_review": true
+  },
+  "calibration": {
+    "maximum_submissions": 5,
+    "candidate_files": [],
+    "suggested_files": [],
+    "mixed_layout_file": null,
+    "unverified_branches": []
+  },
+  "outputs": {
+    "run_root": "synthetic-unused-run",
+    "feedback_pdf": true,
+    "annotated_pdf": "optional",
+    "language": "zh-CN",
+    "summary_encoding": "utf-8-sig"
+  },
+  "calibration_edges": [],
+  "notes": [
+    "Synthetic fixture; no private assignment config, source PDF or run required."
+  ]
+}
