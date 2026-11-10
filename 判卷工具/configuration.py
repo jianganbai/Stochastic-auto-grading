@@ -10,16 +10,20 @@ import shutil
 import sys
 import uuid
 
-import pymupdf as pdf
 import records
 import quality
 from common import ROOT, read, sha, rel, resolve, safe_id, write_json, write_bytes, now
 
 
 def discover_environment():
+    def version(name):
+        try:
+            return importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            return None
     return {'schema_version': '1.0', 'python_executable': sys.executable,
             'python_version': sys.version, 'operating_system': platform.system(),
-            'packages': {p: importlib.metadata.version(p) for p in ('pymupdf', 'Pillow')},
+            'packages': {p: version(p) for p in ('pymupdf', 'Pillow')},
             'system_tools': {'xelatex': shutil.which('xelatex')},
             'latex_cjk_font': None, 'render_default_long_edge_px': 2600,
             'model': 'unknown', 'reasoning': 'unknown', 'recorded_at': now()}
@@ -27,19 +31,36 @@ def discover_environment():
 
 def doctor(environment=None, *, write_profile=None):
     env = read(resolve(environment)) if environment else discover_environment()
-    checks = {'python': sys.executable, 'pymupdf': pdf.VersionBind,
-              'Pillow': importlib.metadata.version('Pillow')}
+    checks = {'python': sys.executable}
+    missing = []
+    for package in ('pymupdf', 'Pillow'):
+        try:
+            checks[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            checks[package] = None
+            missing.append(package)
     tex = env.get('system_tools', {}).get('xelatex')
     checks['xelatex_found'] = bool(tex and Path(tex).is_file())
     checks['pdf_render_probe'] = False
-    with pdf.open() as doc:
-        p = doc.new_page()
-        p.insert_text((30, 30), 'PDF render probe')
-        pix = p.get_pixmap(alpha=False)
-        checks['pdf_render_probe'] = pix.width > 0 and pix.height > 0
+    try:
+        import pymupdf as pdf
+        with pdf.open() as doc:
+            p = doc.new_page()
+            p.insert_text((30, 30), 'PDF render probe')
+            pix = p.get_pixmap(alpha=False)
+            checks['pdf_render_probe'] = pix.width > 0 and pix.height > 0
+    except (ImportError, OSError) as exc:
+        if 'pymupdf' not in missing:
+            missing.append('pymupdf')
+        checks['pdf_render_error'] = type(exc).__name__ + ': ' + str(exc)
     result = {'checks': checks, 'environment': env,
               'font_and_formula_visual_check': 'required before first batch; not certified by this probe',
-              'required_python_ok': True, 'feedback_tool_available': checks['xelatex_found']}
+              'required_python_ok': sys.version_info >= (3, 11) and not missing,
+              'missing_packages': missing,
+              'install_command': [sys.executable, '-m', 'pip', 'install', '-r', 'requirements.txt'] if missing else None,
+              'encoding': {'stdout': sys.stdout.encoding, 'filesystem': sys.getfilesystemencoding(),
+                           'guidance': 'Read UTF-8 files explicitly; shell stdin encoding must be verified separately.'},
+              'feedback_tool_available': checks['xelatex_found'] and not missing and checks['pdf_render_probe']}
     if write_profile:
         write_json(resolve(write_profile), env)
     return result
@@ -94,6 +115,7 @@ def effective(spec, profile=None):
 
 
 def initialize(spec_path, scope_path, environment_path, run_path):
+    import pymupdf as pdf
     spec_path, scope_path, environment_path, run = map(resolve, (spec_path, scope_path, environment_path, run_path))
     spec, scope, env = read(spec_path), read(scope_path), read(environment_path)
     aid = safe_id(spec['assignment_id'])
@@ -181,6 +203,8 @@ def initialize(spec_path, scope_path, environment_path, run_path):
     write_json(stage / 'run_scope.json', scope, immutable=True)
     code_hashes = {rel(p): sha(p) for p in (ROOT / '判卷工具').rglob('*.py')}
     code_hashes.update({rel(p): sha(p) for p in (ROOT / '判卷指南/通用/schemas').glob('*.json')})
+    from frozen_runtime import preserve
+    write_json(snapshot / 'runtime_archive.json', preserve(code_hashes, root=ROOT), immutable=True)
     write_json(snapshot / 'runtime.json', {'recorded_at': now(), 'model': env.get('model', 'unknown'),
                'reasoning': env.get('reasoning', 'unknown'), 'python': sys.version,
                'packages': {p: importlib.metadata.version(p) for p in ('pymupdf', 'Pillow')},

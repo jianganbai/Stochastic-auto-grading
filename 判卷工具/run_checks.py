@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 import unittest
@@ -15,8 +16,16 @@ from common import ROOT, write_json
 
 def static_checks():
     issues = []
-    files = [p for p in ROOT.rglob('*') if p.is_file() and not any(x in p.relative_to(ROOT).parts
-             for x in ('tmp', '.git', '__pycache__', '作业', '题目及答案', '批阅运行', 'output'))]
+    excluded = {'tmp', '.git', '__pycache__', '作业', '题目及答案', '批阅运行', 'output',
+                '.venv', 'venv', '.agents', '.codex', '.aws', 'node_modules', '.pytest_cache', '运行版本'}
+    files = []
+    for directory, dirs, names in os.walk(ROOT, followlinks=False):
+        dirs[:] = [name for name in dirs if name not in excluded]
+        for name in names:
+            path = Path(directory) / name
+            if name.endswith('.local.json') or path.parent == ROOT / '判卷指南/本机' and name.startswith('environment'):
+                continue
+            files.append(path)
     for p in files:
         try:
             if p.suffix == '.py':

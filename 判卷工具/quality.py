@@ -187,8 +187,20 @@ def validate_audit(audit, subject_path, initial_path, spec_path, assignment, *, 
             need(any(issue_map[i]['disposition'] in {'error', 'uncertain'} for i in iids),
                  'invalid/incomplete/uncertain work cannot be cleared by rejected issues alone')
     need(mapped == set(issue_map), 'observed issues not linked to completion checks')
-    selected_findings = {fid: value for fid, value in findings.items() if value[0] in qids}
-    validate_causality(selected_findings, audit.get('causal_links', []))
+    # A reviewer may explicitly reject a historical occurrence or its proposed
+    # grouping. Requiring that rejected vertex's old chain would prevent the
+    # correction itself from being accepted. Keep full issue accounting above;
+    # validate only the graph this assessment actually supports.
+    excluded = {fid for fid, rid in finding_map.items()
+                if any(i.get('finding_id') == fid and i['disposition'] != 'error' for i in issues)}
+    if kind == 'review':
+        excluded.update(d['finding_id'] for d in subject['finding_decisions'] if d['decision'] != 'confirmed')
+    selected_findings = {fid: value for fid, value in findings.items() if value[0] in qids and fid not in excluded}
+    links = audit.get('causal_links', [])
+    need(all(link.get('upstream') in findings and link.get('downstream') in findings for link in links),
+         'unknown causal dependency')
+    validate_causality(selected_findings, [link for link in links
+        if link['upstream'] in selected_findings and link['downstream'] in selected_findings])
     if kind == 'review':
         need(receipt_path is not None, 'review requires a sealed independent-notes receipt')
         receipt = read(receipt_path)
@@ -200,6 +212,19 @@ def validate_audit(audit, subject_path, initial_path, spec_path, assignment, *, 
         notes = read(notes_path)
         need(notes['author_id'] == actor and actor != initial['agent_id'], 'notes/reviewer independence mismatch')
         need(notes.get('prior_exposure') is False, 'exposed notes cannot count as a blind review; use another reviewer')
+        supplemental = receipt.get('supplemental')
+        if supplemental is not None:
+            need(isinstance(supplemental, dict) and set(supplemental) == {
+                'original_receipt_path', 'original_receipt_sha256', 'prior_exposure'}, 'invalid supplemental receipt')
+            need(supplemental['prior_exposure'] is True, 'supplemental reuse must disclose subsequent exposure')
+            original = resolve(supplemental['original_receipt_path'])
+            need(receipt['bindings'].get(rel(original)) == sha(original) == supplemental['original_receipt_sha256'],
+                 'supplemental source receipt binding mismatch')
+            original_receipt = read(original)
+            need('supplemental' not in original_receipt, 'supplemental receipt cannot masquerade as fresh sealed notes')
+            need(original_receipt['notes_path'] == receipt['notes_path'] and original_receipt['author_id'] == actor,
+                 'supplemental receipt must reuse the same original observations and author')
+            verify_binding(original_receipt['bindings'])
         need(notes.get('source_sha256') == initial['source']['sha256'], 'notes source binding mismatch')
         note_qids = set(notes.get('questions_reviewed') or assignment['question_ids'])
         need(qids <= note_qids <= set(assignment['question_ids']), 'sealed notes do not cover the review question scope')
@@ -220,5 +245,14 @@ def validate_audit(audit, subject_path, initial_path, spec_path, assignment, *, 
                      'independent note issue cannot move to another requirement')
         decisions = {d['finding_id']: d['decision'] for d in subject['finding_decisions']}
         own = {f['finding_id'] for f in subject.get('additional_findings', [])}
-        need(required_findings - own <= set(decisions), 'review must explicitly decide zero-unit findings too')
+        previously_addressed = set()
+        if supplemental is not None:
+            previously_addressed = {d['finding_id'] for r in all_reviews
+                if r['review_id'] != subject['review_id'] for d in r['finding_decisions']}
+        need(required_findings - own - previously_addressed <= set(decisions),
+             'review must explicitly decide zero-unit findings too')
+        if supplemental is not None:
+            covered = {i.get('finding_id') for i in issues if i.get('note_issue_id') is not None}
+            need(set(decisions) | own <= covered,
+                 'supplemental facts must have been specifically observed in the original sealed notes')
     return audit

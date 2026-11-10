@@ -439,7 +439,7 @@ def _block(question, code, description):
             "resolved": False, "resolution": None})
 
 
-def finalize_record(initial, reviews, rulings, config):
+def finalize_record(initial, reviews, rulings, config, *, events=(), adjustments=()):
     """Return a new final-stage record, ready or needs_human; never write files.
 
     Missing independent confirmation, conflicting reviews, partial calibration
@@ -455,14 +455,20 @@ def finalize_record(initial, reviews, rulings, config):
     if data.get("stage") != "initial":
         raise ValidationError("finalize_record requires an initial-stage record")
     _, regions = _base_record(data, ctx)
+    reviews = list(reviews)
     review_data = [_read(r) for r in reviews]
     _unique([r[0] for r in review_data], "review_id", "review_id")
+    import lifecycle
+    controls = lifecycle.decisions(initial, reviews, ctx, events, adjustments)
+    review_data = [r for r in review_data if r[0]['review_id'] not in controls['invalid_reviews']]
     registry = _registry(data, review_data)
     for review, _, _ in review_data:
         _review(review, data, initial_sha, ctx, registry)
     adjudications, ruling_ref = _rulings(rulings, data, initial_sha, ctx, registry)
     result = deepcopy(data)
     result["stage"], result["agent_id"] = "final", ctx.agent_id
+    if controls['identity'] is not None:
+        result['identity'] = controls['identity']
     qmap = {q["question_id"]: q for q in result["questions"]}
     for question in qmap.values():
         question["findings"] = []
@@ -474,9 +480,12 @@ def finalize_record(initial, reviews, rulings, config):
         for decision in review["finding_decisions"]:
             fvotes.setdefault(decision["finding_id"], []).append((decision["decision"], ref))
         for check in review["question_checks"]:
-            qvotes.setdefault(check["question_id"], []).append((check["decision"], ref))
+            wait_ref = controls['waiting'].get((review['review_id'], check['question_id']))
+            decision = 'passed' if wait_ref is not None else check['decision']
+            qvotes.setdefault(check["question_id"], []).append((decision, wait_ref or ref))
     if ruling_ref:
         review_refs.append(ruling_ref)
+    review_refs.extend(controls['references'])
     for fid in sorted(registry):
         item = registry[fid]
         finding = deepcopy(item["finding"])
@@ -495,7 +504,7 @@ def finalize_record(initial, reviews, rulings, config):
     needs_full = ctx.phase == "calibration" and ctx.assignment["review_policy"]["calibration_independent_full_review"]
     page_set = set(range(1, data["reading"]["page_count"] + 1))
     global_reasons = []
-    if data["identity"]["status"] != "confirmed" or not data["identity"]["student_id"] or not data["identity"]["name"]:
+    if result["identity"]["status"] != "confirmed" or not result["identity"]["student_id"] or not result["identity"]["name"]:
         global_reasons.append(("identity", "Student identity remains unconfirmed."))
     if set(data["reading"]["pages_viewed"]) != page_set or not data["reading"]["images_viewed"]:
         global_reasons.append(("pages", "All source pages must have actual image-view records."))
@@ -510,6 +519,12 @@ def finalize_record(initial, reviews, rulings, config):
             if ruling:
                 uncertainty["resolved"] = ruling["decision"] == "resolved"
                 uncertainty["resolution"] = ruling["reason"] if uncertainty["resolved"] else None
+            supplemental = controls['uncertainties'].get((qid, uncertainty['uncertainty_id']))
+            if supplemental is not None:
+                if ruling and ruling['authority'] == 'teacher' and ruling['decision'] == 'needs_human':
+                    if supplemental[2] != 'teacher' or supplemental[3] != ruling['reference']:
+                        raise ValidationError('explicit teacher uncertainty ruling requires an explicit teacher replacement')
+                uncertainty['resolved'], uncertainty['resolution'] = True, supplemental[0]
         for code, description in global_reasons:
             _block(question, code, description)
         if state != "passed":
@@ -531,6 +546,13 @@ def finalize_record(initial, reviews, rulings, config):
                 # symbol's intended meaning. Preserve the initial reading and
                 # alternatives; the bound ruling supplies the audit trail.
                 reading_blocked = False
+        if qid in controls['reading'] and state == 'passed' and all(
+                not u['score_relevant'] or u['resolved'] for u in question['uncertainties']):
+            supplemental = controls['reading'][qid]
+            if reading_ruling and reading_ruling['authority'] == 'teacher' and reading_ruling['decision'] == 'needs_human':
+                if supplemental[1] != 'teacher' or supplemental[2] != reading_ruling['reference']:
+                    raise ValidationError('explicit teacher reading ruling requires an explicit teacher replacement')
+            reading_blocked = False
         if reading_blocked:
             _block(question, "reading", "The question reading remains uncertain or incomplete.")
         if question["answer_state"] == "missing_candidate":
@@ -562,28 +584,77 @@ def finalize_record(initial, reviews, rulings, config):
             continue
         rules = ctx.assignment["scoring"]["question_rules"][qid]
         confirmed = [f for f in question["findings"] if f["review_state"] == "confirmed"]
+        candidates = {f['finding_id']: f['proposed_units'] for f in confirmed}
+        root_adjustments, finding_adjustments, question_adjustment = {}, {}, None
+        for payload, reference, reason in controls['adjustments']:
+            scope = payload['scope']
+            if scope['question_id'] != qid:
+                continue
+            info = (payload['units'], reference, reason)
+            if scope['kind'] == 'finding':
+                finding_adjustments[scope['target_id']] = info
+                if scope['target_id'] in candidates:
+                    candidates[scope['target_id']] = payload['units']
+            elif scope['kind'] == 'root':
+                root_adjustments[scope['target_id']] = info
+            else:
+                question_adjustment = info
+        def adjusted_reason(info, original):
+            return 'bound score adjustment: ' + info[1] + '; ' + info[2] + '; ' + original
         if question["answer_state"] == "missing_confirmed":
             units = min(rules["missing_units"], rules["max_units"])
             missing = [f for f in confirmed if f["kind"] == "missing_question"]
+            missing_adjustment = None
+            if missing:
+                missing_adjustment = root_adjustments.get(missing[0]['root_cause_id']) or finding_adjustments.get(missing[0]['finding_id'])
+            if missing_adjustment is not None:
+                units = min(missing_adjustment[0], rules['max_units'])
             for finding in confirmed:
                 finding["applied_units"] = units if missing and finding is missing[0] else 0
                 finding["applied_reason"] = "configured missing-question units" if finding["applied_units"] else "whole-question missing takes precedence"
+                if missing_adjustment is not None and finding is missing[0]:
+                    finding['applied_reason'] = adjusted_reason(missing_adjustment, finding['applied_reason'])
         else:
             winners = {}
             if ctx.assignment["scoring"]["cascade_policy"] == "root_once_per_question":
                 for finding in confirmed:
                     root = finding["root_cause_id"]
-                    if root not in winners or finding["proposed_units"] > winners[root]["proposed_units"]:
+                    if root not in winners or candidates[finding['finding_id']] > candidates[winners[root]['finding_id']]:
                         winners[root] = finding
+            # An explicit root-scoped teacher adjustment sets that whole
+            # group's charge even under an otherwise per-occurrence policy.
+            for root in root_adjustments:
+                group = [f for f in confirmed if f['root_cause_id'] == root]
+                if group:
+                    winners[root] = max(group, key=lambda f: candidates[f['finding_id']])
             units = 0
             for finding in confirmed:
-                if winners and winners[finding["root_cause_id"]] is not finding:
+                if finding['root_cause_id'] in winners and winners[finding["root_cause_id"]] is not finding:
                     finding["applied_units"], finding["applied_reason"] = 0, "same root cause; maximum counted once"
+                    nonwinner_adjustment = root_adjustments.get(finding['root_cause_id']) or finding_adjustments.get(finding['finding_id'])
+                    if nonwinner_adjustment is not None:
+                        finding['applied_reason'] = adjusted_reason(nonwinner_adjustment, finding['applied_reason'])
                     continue
-                amount = min(finding["proposed_units"], rules["max_units"] - units)
+                root_adjustment = root_adjustments.get(finding['root_cause_id'])
+                effective = root_adjustment[0] if root_adjustment is not None else candidates[finding['finding_id']]
+                amount = min(effective, rules["max_units"] - units)
                 finding["applied_units"] = amount
-                finding["applied_reason"] = "confirmed deduction" if amount == finding["proposed_units"] else "question cap reached or truncated"
+                finding["applied_reason"] = "confirmed deduction" if amount == effective else "question cap reached or truncated"
+                applied_adjustment = root_adjustment or finding_adjustments.get(finding['finding_id'])
+                if applied_adjustment is not None:
+                    finding['applied_reason'] = adjusted_reason(applied_adjustment, finding['applied_reason'])
                 units += amount
+        if question_adjustment is not None:
+            units, _, _ = question_adjustment
+            if units and not confirmed:
+                raise ValidationError('positive question adjustment requires an independently confirmed finding')
+            remaining = units
+            for finding in confirmed:
+                finding['applied_units'] = min(finding['applied_units'], remaining)
+                remaining -= finding['applied_units']
+                finding['applied_reason'] = adjusted_reason(question_adjustment, finding['applied_reason'])
+            if remaining:
+                confirmed[0]['applied_units'] += remaining
         question["final_units"] = units
     final_units = {q["question_id"]: q["final_units"] for q in result["questions"]}
     ready = all(v is not None for v in final_units.values())
@@ -595,7 +666,7 @@ def finalize_record(initial, reviews, rulings, config):
     return result
 
 
-def validate_record(record, config, scope=None, *, initial=None, reviews=None, rulings=None):
+def validate_record(record, config, scope=None, *, initial=None, reviews=None, rulings=None, events=(), adjustments=()):
     """Validate initial semantics, or replay finalization for a final record.
 
     Final replay requires initial and reviews, so asserted review_state fields
@@ -607,7 +678,7 @@ def validate_record(record, config, scope=None, *, initial=None, reviews=None, r
     if data["stage"] == "final":
         if initial is None or reviews is None:
             raise ValidationError("final validation requires initial and review evidence")
-        expected = finalize_record(initial, reviews, rulings, ctx)
+        expected = finalize_record(initial, reviews, rulings, ctx, events=events, adjustments=adjustments)
         if data["questions"] != expected["questions"]:
             raise ValidationError("final questions do not match reviewed recomputation")
         for key in ("assignment_id", "run_id", "submission_id", "source", "config_sha256", "rubric_sha256", "identity", "reading", "agent_id"):

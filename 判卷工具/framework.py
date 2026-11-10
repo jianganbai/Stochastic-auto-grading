@@ -7,11 +7,19 @@ from pathlib import Path
 import sys
 import uuid
 
+if __name__ == '__main__':
+    from frozen_runtime import maybe_dispatch
+    try:
+        _legacy_exit = maybe_dispatch(sys.argv[1:])
+    except (ValueError, OSError, KeyError) as _error:
+        print(type(_error).__name__ + ': ' + str(_error), file=sys.stderr)
+        raise SystemExit(2)
+    if _legacy_exit is not None:
+        raise SystemExit(_legacy_exit)
+
 from common import ROOT, resolve, rel, read, sha, now, write_json, write_bytes, write_csv, binding, archive
 import records
 import configuration
-import runfiles
-import publication
 
 
 @contextmanager
@@ -32,6 +40,8 @@ def controller_lock(run_path, owner):
 
 
 def export(run_path):
+    import runfiles
+    import reporting
     report = runfiles.scan(run_path)
     run = resolve(run_path)
     rows, pending = [], []
@@ -43,12 +53,20 @@ def export(run_path):
         if not ready:
             pending.append({'submission_id': s['submission_id'], 'state': s['state'],
                             'details': json.dumps(s.get('pending', s.get('error', '')), ensure_ascii=False)})
-    write_csv(run / 'summary.csv', rows, ['submission_id', 'student_id', 'name', 'state', 'confirmed_score', 'source_path'])
-    write_csv(run / 'needs_human.csv', pending, ['submission_id', 'state', 'details'])
-    return {'rows': len(rows), 'pending': len(pending), 'summary': rel(run / 'summary.csv')}
+    assignment = read(run / 'snapshot/assignment.json')
+    built = reporting.build_export_details(run, report, assignment)
+    tables = {**built['tables'],
+              'summary.csv': {'fields': reporting.SUMMARY_FIELDS, 'rows': rows},
+              'needs_human.csv': {'fields': reporting.PENDING_FIELDS, 'rows': pending}}
+    committed = reporting.commit_export(run, tables, built['bindings'])
+    return {'rows': len(rows), 'pending': len(pending),
+            'summary': committed['tables']['summary.csv'],
+            **{k: built[k] for k in ('confirmed_submissions', 'error_occurrences', 'question_rows')},
+            **committed}
 
 
 def ruling(args):
+    import runfiles
     job, run, ctx = runfiles.load_job(args.job)
     folder = resolve(job['output_dir'])
     source, question, reply = map(resolve, (args.record, args.question, args.reply))
@@ -88,6 +106,32 @@ def parser():
         for field in ('job', 'record', 'audit'):
             command.add_argument('--' + field, required=True)
     review.add_argument('--notes-receipt', required=True)
+    supplement = sub.add_parser('accept-supplemental-review', help='引用既有封存观察追加复核；不计为新的盲审')
+    for field in ('job', 'record', 'audit', 'notes-receipt'):
+        supplement.add_argument('--' + field, required=True)
+    supplement.add_argument('--attest-prior-exposure', action='store_true', required=True,
+                            help='如实披露已接触初判；引用旧观察不计新盲审')
+    for action in ('record-event', 'record-adjustment'):
+        command = sub.add_parser(action, help='追加有绑定依据的状态/计分记录，不改历史判断')
+        command.add_argument('--job', required=True)
+        command.add_argument('--record', required=True)
+        command.add_argument('--question')
+        command.add_argument('--reply')
+    for action in ('open-policy-case', 'resolve-policy-case', 'record-improvement'):
+        command = sub.add_parser(action, help='即时保存人工案件、评分模式或改进上下文')
+        command.add_argument('--run', required=True)
+        command.add_argument('--record', required=True)
+        if action == 'resolve-policy-case':
+            command.add_argument('--question', required=True)
+            command.add_argument('--reply', required=True)
+    packet = sub.add_parser('worker-packet', help='生成绑定当前有效政策的初判/盲审安全阅读包')
+    packet.add_argument('--job', required=True)
+    packet.add_argument('--role', choices=['initial', 'blind_review', 'review'], required=True)
+    policy_status = sub.add_parser('policy-status', help='只读检查待答复案件与当前有效评分模式')
+    policy_status.add_argument('--run', required=True)
+    aggregate = sub.add_parser('aggregate', help='按显式有效集合合并补交/替代版本，默认只预检')
+    aggregate.add_argument('--selection', required=True)
+    aggregate.add_argument('--write', action='store_true')
     notes = sub.add_parser('seal-notes', help='保存独立观察；成功后才允许打开初判')
     for field in ('job', 'review-id', 'notes'):
         notes.add_argument('--' + field, required=True)
@@ -96,6 +140,9 @@ def parser():
         command = sub.add_parser(action, help=help_text)
         command.add_argument('--run', required=True)
         command.add_argument('--owner', default='current-controller')
+        if action == 'check':
+            command.add_argument('--include-output', action='store_true',
+                                 help='一次只读报告数学、反馈、视觉QA及本地发布恢复状态')
     render = sub.add_parser('render', help='生成学生反馈及预览，不批准发布')
     render.add_argument('--run', required=True)
     render.add_argument('--ids', nargs='+')
@@ -127,7 +174,11 @@ def main(argv=None):
     action = args.action
     if action == 'doctor':
         result = configuration.doctor(args.environment, write_profile=args.write_profile)
-    elif action == 'init':
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result.get('required_python_ok') else 1
+    import runfiles
+    import publication
+    if action == 'init':
         result = configuration.initialize(args.spec, args.scope, args.environment, args.run)
     elif action == 'prepare':
         if args.job:
@@ -146,8 +197,39 @@ def main(argv=None):
         result = runfiles.seal_notes(args.job, args.review_id, args.notes)
     elif action == 'accept-review':
         result = runfiles.accept_review(args.job, args.record, args.audit, args.notes_receipt)
+    elif action == 'accept-supplemental-review':
+        result = runfiles.accept_supplemental_review(args.job, args.record, args.audit, args.notes_receipt,
+                                                   prior_exposure=args.attest_prior_exposure)
+    elif action in {'record-event', 'record-adjustment'}:
+        import lifecycle
+        job, run, _ = runfiles.load_job(args.job)
+        with controller_lock(run, 'append-only-record-writer'):
+            operation = lifecycle.record_event if action == 'record-event' else lifecycle.record_adjustment
+            result = operation(args.job, args.record, args.question, args.reply)
+    elif action in {'open-policy-case', 'resolve-policy-case', 'record-improvement'}:
+        import stewardship
+        with controller_lock(args.run, 'policy-and-improvement-writer'):
+            result = (stewardship.resolve_policy_case(args.run, args.record, args.question, args.reply)
+                      if action == 'resolve-policy-case' else
+                      stewardship.open_policy_case(args.run, args.record) if action == 'open-policy-case'
+                      else stewardship.record_improvement(args.run, args.record))
+    elif action == 'worker-packet':
+        import stewardship
+        result = stewardship.build_worker_packet(args.job, args.role)
+    elif action == 'policy-status':
+        import stewardship
+        state = stewardship.policy_state(args.run)
+        result = {'pending': state['pending'], 'patterns': state['patterns'],
+                  'bindings': binding(state['dependencies'])}
+    elif action == 'aggregate':
+        import aggregation
+        result = aggregation.aggregate(args.selection, write=args.write)
     elif action == 'check':
-        result = runfiles.scan(args.run)
+        if args.include_output:
+            import recovery
+            result = recovery.inspect_run(args.run)
+        else:
+            result = runfiles.scan(args.run)
     elif action in {'finalize', 'select-clean-sample', 'export'}:
         with controller_lock(args.run, args.owner):
             result = (runfiles.scan(args.run, write=True) if action == 'finalize' else

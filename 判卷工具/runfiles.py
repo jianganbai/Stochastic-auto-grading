@@ -33,10 +33,15 @@ def load_run(path):
     return run, ctx, entries
 
 
-def load_job(path):
+def load_job(path, *, validated_run=None):
     path = resolve(path)
     run = path.parent.parent.parent
-    _, ctx, entries = load_run(run)
+    if validated_run is None:
+        _, ctx, entries = load_run(run)
+    else:
+        checked_run, ctx, entries = validated_run
+        if resolve(checked_run) != run:
+            raise ValueError('validated run does not match this job')
     frozen = read(run / 'snapshot_manifest.json')['frozen_files']
     local = {p: h for p, h in frozen.items() if resolve(p).is_relative_to(path.parent)}
     if not {rel(path), rel(path.parent / 'source.json')} <= set(local):
@@ -119,7 +124,13 @@ def verify_commit(subject):
 
 
 def review_paths(folder):
-    return sorted((folder / 'reviews').glob('*.review.json'))
+    import lifecycle
+    return lifecycle.active_review_paths(folder)
+
+
+def all_review_paths(folder):
+    """Historical stage files remain present even when explicitly invalidated."""
+    return sorted((Path(folder) / 'reviews').glob('*.review.json'))
 
 
 def review_context(path, folder):
@@ -229,6 +240,11 @@ def accept_review(job_path, record_path, audit_draft, notes_receipt):
         raise ValueError('review retry must use the exact original subject bytes')
     if receipt != folder / 'reviews' / (rid + '.notes.receipt.json'):
         raise ValueError('notes receipt/review ID mismatch')
+    receipt_data = read(receipt)
+    if 'supplemental' in receipt_data:
+        declaration = folder / 'reviews' / (rid + '.supplemental.json')
+        if not declaration.exists() or read(declaration) != receipt_data['supplemental']:
+            raise ValueError('supplemental exposure declaration missing or mismatched')
     others = [p for p in review_paths(folder) if p != target]
     records.validate_review(source, initial, ctx, other_reviews=others)
     validate_images(folder, review['images_viewed'], job['page_count'] if set(review['questions_reviewed']) == set(ctx.assignment['question_ids']) else None)
@@ -264,14 +280,69 @@ def accept_review(job_path, record_path, audit_draft, notes_receipt):
     return {'submission_id': job['submission_id'], 'stage': 'review', 'state': 'accepted', 'path': rel(target)}
 
 
+def accept_supplemental_review(job_path, record_path, audit_draft, notes_receipt, *, prior_exposure):
+    """Reuse specific old observations; this is expressly not another blind read."""
+    if prior_exposure is not True:
+        raise ValueError('supplemental review must disclose subsequent initial exposure')
+    job, run, _ = load_job(job_path)
+    folder, source, original = resolve(job['output_dir']), resolve(record_path), resolve(notes_receipt)
+    review = read(source)
+    rid = safe_id(review['review_id'])
+    if original.parent != folder / 'reviews' or not original.name.endswith('.notes.receipt.json'):
+        raise ValueError('supplemental notes receipt must belong to this submission')
+    saved = read(original)
+    verify_binding(saved['bindings'])
+    if 'supplemental' in saved:
+        raise ValueError('supplemental reuse must point directly to original sealed observations')
+    if saved['author_id'] != review['reviewer_agent_id']:
+        raise ValueError('supplemental author must be the original independent observer')
+    original_review = original.with_name(original.name.removesuffix('.notes.receipt.json') + '.review.json')
+    if original_review.exists() and original_review not in review_paths(folder):
+        raise ValueError('invalidated observations cannot support a supplemental review')
+    receipt = folder / 'reviews' / (rid + '.notes.receipt.json')
+    if receipt == original:
+        raise ValueError('supplemental review requires a distinct review ID')
+    declaration = {'original_receipt_path': rel(original), 'original_receipt_sha256': sha(original),
+                   'prior_exposure': True}
+    value = {'author_id': saved['author_id'], 'notes_path': saved['notes_path'],
+             'protocol': 'supplemental reuse of prior observations; not a new blind review',
+             'supplemental': declaration, 'bindings': {**saved['bindings'], rel(original): sha(original)}}
+    target = folder / 'reviews' / (rid + '.review.json')
+    if target.exists() or intent_path(target).exists():
+        # The original intent freezes the considered-review set. A later
+        # independent stage must not change what this retry claims it saw.
+        write_json(receipt, value, immutable=True)
+        write_json(folder / 'reviews' / (rid + '.supplemental.json'), declaration, immutable=True)
+        return accept_review(job_path, record_path, audit_draft, receipt)
+    # Validation happens before installing the derived receipt. Do not leave a
+    # false new notes file behind: the receipt references the actual old file.
+    initial = folder / 'initial.json'
+    draft = read(resolve(audit_draft))
+    others = [p for p in review_paths(folder) if p.name != rid + '.review.json']
+    draft['considered_reviews'] = binding(others)
+    audit = quality.bind_audit(draft, source, initial, run / 'snapshot/grading_spec.json', kind='review')
+    # Validate with an in-memory receipt via a private draft, then install only
+    # exact immutable bytes. A failed attempt remains an explicit draft.
+    receipt_draft = folder / 'reviews' / (rid + '.supplemental.receipt.draft.json')
+    write_json(receipt_draft, value)
+    audit['notes_receipt_sha256'] = sha(receipt_draft)
+    known = [read(p) for p in others]
+    records.validate_review(source, initial, records.load_config(run / 'snapshot/assignment.json', scope=run / 'run_scope.json'), other_reviews=others)
+    quality.validate_audit(audit, source, initial, run / 'snapshot/grading_spec.json',
+                           read(run / 'snapshot/assignment.json'), all_reviews=known + [review], receipt_path=receipt_draft)
+    write_json(receipt, value, immutable=True)
+    write_json(folder / 'reviews' / (rid + '.supplemental.json'), declaration, immutable=True)
+    return accept_review(job_path, record_path, audit_draft, receipt)
+
+
 def needs_review(initial, phase='production'):
     # Real zero-unit errors also require independent fact/wording review.
     return phase == 'calibration' or any(q['findings'] or q['answer_state'] != 'present' or
            any(u['score_relevant'] and not u['resolved'] for u in q['uncertainties']) for q in initial['questions'])
 
 
-def recompute(folder, ctx, selected):
-    job, run, _ = load_job(folder / 'job.json')
+def recompute(folder, ctx, selected, *, validated_run=None):
+    job, run, _ = load_job(folder / 'job.json', validated_run=validated_run)
     initial_path = folder / 'initial.json'
     initial = records.validate_record(initial_path, ctx)
     if initial['source'] != job['source'] or initial['submission_id'] != folder.name or initial['run_id'] != run.name:
@@ -280,6 +351,14 @@ def recompute(folder, ctx, selected):
     quality.validate_audit(audit_path(initial_path), initial_path, initial_path, run / 'snapshot/grading_spec.json', ctx.assignment)
     paths = review_paths(folder)
     reviews, dependency_paths = [], [initial_path, audit_path(initial_path), commit_path(initial_path)]
+    import lifecycle
+    events = lifecycle.load_events(folder, initial_path, ctx)
+    adjustments = lifecycle.load_adjustments(folder, initial_path, ctx)
+    dependency_paths += lifecycle.dependencies(events + adjustments)
+    all_paths = all_review_paths(folder)
+    for inactive in set(all_paths) - set(paths):
+        rid = read(inactive)['review_id']
+        dependency_paths += [p for p in (folder / 'reviews').glob(rid + '.*') if p.is_file()]
     for path in paths:
         verify_commit(path)
         audit, known = review_context(path, folder)
@@ -290,6 +369,11 @@ def recompute(folder, ctx, selected):
         reviews.append(review)
         dependency_paths += [path, audit_path(path), commit_path(path), receipt]
         dependency_paths += [resolve(p) for p in read(receipt)['bindings']]
+        supplemental = folder / 'reviews' / (review['review_id'] + '.supplemental.json')
+        if supplemental.exists():
+            if read(supplemental) != read(receipt).get('supplemental'):
+                raise ValueError('supplemental declaration/receipt mismatch')
+            dependency_paths.append(supplemental)
     must = needs_review(initial, ctx.phase) or (selected is not None and folder.name in selected)
     if must and not any(set(r['questions_reviewed']) == set(ctx.assignment['question_ids']) for r in reviews):
         return None, 'needs_review', dependency_paths
@@ -306,7 +390,13 @@ def recompute(folder, ctx, selected):
         dependency_paths += [rulings, provenance] + [resolve(p) for p in p['bindings']]
     else:
         rulings = None
-    final = records.finalize_record(initial_path, paths, rulings, ctx)
+    if (run / 'policy_cases').exists():
+        import stewardship
+        policies = stewardship.policy_state(run, folder.name)
+        dependency_paths += policies['dependencies']
+        if policies['pending']:
+            return None, 'needs_human', list(dict.fromkeys(dependency_paths))
+    final = records.finalize_record(initial_path, all_paths, rulings, ctx, events=events, adjustments=adjustments)
     # Close zero-unit observations too; old core deliberately permits not_required.
     for q in final['questions']:
         if any(f['review_state'] == 'not_required' for f in q['findings']):
@@ -329,7 +419,7 @@ def clean_selection(run, ctx, entries):
     clean = []
     for entry in entries:
         folder = resolve(entry['output_dir'])
-        load_job(folder / 'job.json')
+        load_job(folder / 'job.json', validated_run=(run, ctx, entries))
         verify_commit(folder / 'initial.json')
         initial = records.validate_record(folder / 'initial.json', ctx)
         quality.validate_audit(audit_path(folder / 'initial.json'), folder / 'initial.json', folder / 'initial.json',
@@ -394,6 +484,11 @@ def scan(run_path, *, write=False):
                 item['state'] = 'sampling_invalid' if state == 'awaits_sampling' and sampling['state'] == 'invalid' else state
                 if state == 'awaits_sampling':
                     item['pending'] = sampling.get('error', '建立有效抽样选择并完成必要复核后才能确认分数')
+                if state == 'needs_human' and final is None and (run / 'policy_cases').exists():
+                    import stewardship
+                    item['pending'] = [{'case_id': c['case_id'], 'question_ids': c['question_ids'],
+                        'description': c.get('question', c.get('summary', '评分边界等待实际人工回复'))}
+                        for c in stewardship.policy_state(run, folder.name)['pending']]
                 if final is not None:
                     item.update(score=final['release']['score'], name=final['identity']['name'], student_id=final['identity']['student_id'])
                     oldpath = folder / 'final.json'
@@ -402,8 +497,11 @@ def scan(run_path, *, write=False):
                     if oldpath.exists():
                         old = read(oldpath)
                         try:
-                            records.validate_record(old, ctx, initial=folder / 'initial.json', reviews=review_paths(folder),
-                                                    rulings=folder / 'teacher_rulings.json' if (folder / 'teacher_rulings.json').exists() else None)
+                            import lifecycle
+                            records.validate_record(old, ctx, initial=folder / 'initial.json', reviews=all_review_paths(folder),
+                                rulings=folder / 'teacher_rulings.json' if (folder / 'teacher_rulings.json').exists() else None,
+                                events=lifecycle.load_events(folder, folder / 'initial.json', ctx),
+                                adjustments=lifecycle.load_adjustments(folder, folder / 'initial.json', ctx))
                             reusable = True
                         except records.ValidationError:
                             reusable = False

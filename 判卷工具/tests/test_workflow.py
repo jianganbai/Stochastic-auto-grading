@@ -29,7 +29,8 @@ class WorkflowTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         for name in ('判卷工具', '判卷指南'):
-            shutil.copytree(PACKAGE / name, self.root / name, ignore=shutil.ignore_patterns('__pycache__'))
+            shutil.copytree(PACKAGE / name, self.root / name,
+                            ignore=shutil.ignore_patterns('__pycache__', '作业', '本机'))
         patches = ExitStack()
         self.addCleanup(patches.close)
         for module in (common, configuration, runfiles, publication):

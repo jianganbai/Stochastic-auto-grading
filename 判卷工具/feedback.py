@@ -155,32 +155,97 @@ def _use_source_images(wording):
         for q in wording.get('source_quotes', [])))
 
 
+def counting_reason_code(finding):
+    """A display reason code; never infer a new score or error classification."""
+    explicit = finding.get('applied_reason_code')
+    allowed = {'same_root', 'question_cap', 'whole_question_missing', 'minor',
+               'waived', 'deduction', 'adjusted'}
+    if explicit is not None:
+        if explicit not in allowed:
+            raise ValueError('unknown applied reason code')
+    reason = finding.get('applied_reason') or ''
+    # This prefix is emitted by the validated scorer, not inferred from a
+    # teacher's free-form explanation. Its suffix preserves historical reasons
+    # such as a former cap or minor classification, which no longer controls
+    # the adjusted charge shown to the student.
+    if reason.startswith('bound score adjustment: '):
+        return 'adjusted'
+    if explicit is not None:
+        return explicit
+    # Compatibility with immutable v1 records, which contain only a reason text.
+    if 'same root cause' in reason:
+        return 'same_root'
+    if 'whole-question missing' in reason or 'missing-question' in reason:
+        return 'whole_question_missing'
+    if 'cap' in reason or 'truncated' in reason:
+        return 'question_cap'
+    if finding.get('kind') == 'minor_note' and finding.get('proposed_units') == 0:
+        return 'minor'
+    return 'deduction'
+
+
 def counting_text(finding):
     """Describe already assigned units, never assign any new units."""
     units = finding['applied_units']
     if type(units) is not int or units < 0:
         raise ValueError('finding lacks final applied_units')
-    reason = finding.get('applied_reason') or ''
+    reason = counting_reason_code(finding)
     if units == 0:
-        if 'same root cause' in reason:
-            return '同题同根源已计入另一项，本项不重复扣分。'
-        if 'cap' in reason:
+        if reason == 'same_root':
+            return '与本题另列的同一错误同源，本项不另扣分。'
+        if reason == 'question_cap':
             return '本题已达扣分上限，本项不追加扣分。'
-        if 'whole-question missing' in reason:
+        if reason == 'whole_question_missing':
             return '本题已按缺整题计分，本项不重复扣分。'
+        if reason == 'minor':
+            return '此处是笔误，不影响主体证明，不扣分。'
+        if reason in {'waived', 'adjusted'}:
+            return '此处保留错误说明，按本次计分调整不扣分。'
         return '此处有错误，但未达到扣分标准，不扣分。'
-    if 'truncated' in reason or 'cap' in reason:
+    if reason == 'question_cap':
         return '本项按本题扣分上限截断后的最终单位计入。'
-    if 'missing-question' in reason:
+    if reason == 'whole_question_missing':
         return '按本题缺整题规则计入，不叠加本题其他问题。'
+    if reason == 'adjusted':
+        return '本项按本次计分调整后的实际扣分计入。'
     return '本项按已确认的最终单位计入。'
+
+
+def validate_presentation(value, region_ids=None):
+    """Validate display-only screenshot settings, independent of grading regions."""
+    if not isinstance(value, dict) or set(value) - {'screenshot', 'regions'}:
+        raise ValueError('presentation accepts screenshot and regions only')
+    settings = [value.get('screenshot', {})]
+    regions = value.get('regions', {})
+    if not isinstance(regions, dict):
+        raise ValueError('presentation regions must be a mapping')
+    if region_ids is not None and not set(regions) <= set(region_ids):
+        raise ValueError('presentation references an unknown region')
+    settings += list(regions.values())
+    for options in settings:
+        if not isinstance(options, dict) or set(options) - {'source', 'minimum_width_px', 'padding_norm', 'display_rotation'}:
+            raise ValueError('unknown screenshot presentation option')
+        if options.get('source', 'pdf') not in {'pdf', 'canonical'}:
+            raise ValueError('screenshot source must be pdf or canonical')
+        width = options.get('minimum_width_px', 1400)
+        if type(width) is not int or not 400 <= width <= 4000:
+            raise ValueError('screenshot width must be an integer from 400 to 4000')
+        if type(options.get('display_rotation', 0)) is not int or options.get('display_rotation', 0) not in (0, 90, 180, 270):
+            raise ValueError('display rotation must be 0, 90, 180 or 270')
+        padding = options.get('padding_norm', [.008] * 4)
+        if not isinstance(padding, (list, tuple)) or len(padding) != 4 or any(
+                type(n) not in (int, float) or not 0 <= n <= .2 for n in padding):
+            raise ValueError('padding_norm must contain left/top/right/bottom fractions from 0 to .2')
+    return value
 
 
 def _apply_overrides(plan, overrides):
     if not overrides:
         return plan
-    if set(overrides) - {'questions', 'findings'}:
-        raise ValueError('overrides only accept questions and findings')
+    if set(overrides) - {'questions', 'findings', 'presentation'}:
+        raise ValueError('overrides only accept questions, findings and presentation')
+    if 'presentation' in overrides:
+        plan['presentation'] = deepcopy(validate_presentation(overrides['presentation']))
     for group, allowed in (
             ('questions', {'method'}),
             ('findings', {'description', 'impact', 'correction', 'source_math',
@@ -253,6 +318,8 @@ def build_plan(final_record, *, config=None, scope=None, overrides=None):
                 'show_source_images': any(_unmapped_math(q['verbatim']) for q in quotes),
                 'counting': counting_text(finding)}
     _apply_overrides(plan, overrides)
+    if 'presentation' in plan:
+        validate_presentation(plan['presentation'], regions)
     plan['editorial_flags'] = _draft_flags(plan)
     return plan
 
@@ -295,6 +362,8 @@ def verify_plan(plan, final_record, *, scope=None, overrides=None):
                    for q in wording.get('source_quotes', [])):
                 raise ValueError('display quotation differs from certain recorded verbatim')
     _apply_overrides(plan, overrides)
+    if 'presentation' in plan:
+        validate_presentation(plan['presentation'], regions)
     plan['editorial_flags'] = _draft_flags(plan)
     return plan
 

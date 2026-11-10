@@ -28,8 +28,8 @@ def question(qid,region_ids,method,observations,coverage,*,answer_state='present
         region_ids=region_ids,coverage_checked_pages=coverage,method_summary=method,observations=obs,
         findings=findings or [],uncertainties=uncertainties or [],question_review_state='pending',final_units=None)
 
-def save_initial(job,agent_id,*,identity,pages_viewed,images_viewed,regions,questions):
-    """Caller supplies all actual viewed evidence and mathematical decisions."""
+def save_initial(job,agent_id,*,identity,pages_viewed,images_viewed,regions,questions,target=None):
+    """Build a validated draft; accept-initial alone installs the formal stage."""
     if isinstance(job,(str,Path)):job=load_job(job)
     record=dict(schema_version='1.0',assignment_id=job['assignment_id'],run_id=job['run_id'],
         submission_id=job['submission_id'],stage='initial',source=job['source'],
@@ -38,7 +38,13 @@ def save_initial(job,agent_id,*,identity,pages_viewed,images_viewed,regions,ques
         questions=questions,release=dict(state='pending',score=None,deduction_units=None,review_records=[],feedback_pdf=None,annotated_pdf=None))
     ctx=records.load_config(ROOT/job['config_path'],scope=ROOT/job['scope_path'],agent_id=agent_id)
     records.validate_record(record,ctx)
-    out=ROOT/job['output_dir']/'initial.json'
-    if out.exists():raise ValueError('initial already exists; do not overwrite immutable judgment')
+    folder=ROOT/job['output_dir']
+    out=Path(target) if target is not None else folder/'initial.draft.json'
+    if not out.is_absolute():
+        out=folder/out if out.parent==Path('.') else ROOT/out
+    out=out.resolve()
+    if not out.is_relative_to(folder.resolve()) or out.name=='initial.json':
+        raise ValueError('save_initial writes submission-local drafts only; use accept-initial for the formal stage')
+    if out.exists():raise ValueError('draft already exists; use a new draft filename')
     tmp=out.with_suffix('.json.tmp');tmp.write_text(json.dumps(record,ensure_ascii=False,indent=2),encoding='utf-8');os.replace(tmp,out)
     return out

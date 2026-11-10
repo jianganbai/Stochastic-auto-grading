@@ -150,6 +150,18 @@ def consistency_summary(final_records, config):
     reports, all_issues = [], []
     for record, sha, path in records:
         sid, issues = record['submission_id'], []
+        authorized_increase = False
+        above_proposal = any(type(f.get('applied_units')) is int and f['applied_units'] > f['proposed_units']
+                             and f['kind'] != 'missing_question' for q in record['questions'] for f in q['findings'])
+        if above_proposal and path:
+            # An increase is permitted only after exact current sidecar replay.
+            # A mapping or edited applied_units alone is never sufficient.
+            try:
+                from publication import validate_current_final
+                current, _ = validate_current_final(path)
+                authorized_increase = current == record
+            except (ValueError, OSError, KeyError):
+                authorized_increase = False
         def issue(code, description, qid=''):
             issues.append({'submission_id': sid, 'question_id': qid,
                            'code': code, 'description': description})
@@ -201,7 +213,7 @@ def consistency_summary(final_records, config):
                     total_applied += applied
                     if applied > 0 and finding['review_state'] != 'confirmed':
                         issue('unconfirmed_deduction', 'Non-confirmed finding has positive units: ' + fid, qid)
-                    if applied > finding['proposed_units'] and finding['kind'] != 'missing_question':
+                    if applied > finding['proposed_units'] and finding['kind'] != 'missing_question' and not authorized_increase:
                         issue('applied_above_proposal', 'Applied units exceed the recorded proposal: ' + fid, qid)
             if complete and type(qunits) is int and total_applied != qunits:
                 issue('applied_sum', 'Sum of applied finding units differs from final question units.', qid)
