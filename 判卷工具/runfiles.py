@@ -12,6 +12,13 @@ from common import ROOT, read, sha, rel, resolve, write_json, write_bytes, bindi
 from text_integrity import validate_new_text
 
 
+READING_CROPS_VERSION = 1
+LONG_PAGE_ASPECT_RATIO = 3
+READING_CROP_SHORT_EDGE_PX = 1650
+READING_CROP_LONG_EDGE_PX = 2600
+MAX_READING_CROPS_PER_PAGE = 32
+
+
 def load_run(path):
     run = resolve(path)
     manifest = read(run / 'snapshot_manifest.json')
@@ -60,6 +67,98 @@ def load_job(path, *, validated_run=None):
     return job, run, ctx
 
 
+def _reading_crop_path(folder, page_no, part_no):
+    return folder / 'crops' / 'reading' / f'page-{page_no:04d}-part-{part_no:02d}.png'
+
+
+def _render_reading_crops(folder, page, page_no, overview_zoom):
+    """Render overlapping strips in the rotated visible page coordinate system."""
+    rect = page.rect
+    vertical = rect.height >= rect.width
+    long_side = max(rect.width, rect.height)
+    short_side = min(rect.width, rect.height)
+    if short_side <= 0 or long_side < short_side * LONG_PAGE_ASPECT_RATIO:
+        return []
+
+    # Widen each strip's coverage on extreme pages so a bounded number can
+    # still cover the full page. Distribute start positions evenly.
+    advance_fraction = 5 / 6
+    span = max(4 * short_side / (3 * long_side),
+               1 / (1 + (MAX_READING_CROPS_PER_PAGE - 1) * advance_fraction))
+    count = min(MAX_READING_CROPS_PER_PAGE, 1 + math.ceil((1 - span) / (span * advance_fraction)))
+    step = (1 - span) / (count - 1)
+    zoom = max(overview_zoom, min(READING_CROP_SHORT_EDGE_PX / short_side,
+                                  READING_CROP_LONG_EDGE_PX / (span * long_side)))
+    matrix = pdf.Matrix(zoom, zoom)
+    crops = []
+    for index in range(count):
+        start = index * step
+        end = 1 if index == count - 1 else start + span
+        bbox = [0, start, 1, end] if vertical else [start, 0, end, 1]
+        clip = pdf.Rect(rect.x0 + bbox[0] * rect.width, rect.y0 + bbox[1] * rect.height,
+                        rect.x0 + bbox[2] * rect.width, rect.y0 + bbox[3] * rect.height)
+        pix = page.get_pixmap(matrix=matrix, clip=clip, alpha=False, annots=True)
+        path = _reading_crop_path(folder, page_no, index + 1)
+        if path.resolve() != path:
+            raise ValueError('reading crop path must be inside the submission crop directory')
+        write_bytes(path, pix.tobytes('png'))
+        crops.append({'page_no': page_no, 'part_no': index + 1, 'bbox_norm': bbox,
+                      'image_path': rel(path), 'image_sha256': sha(path),
+                      'width': pix.width, 'height': pix.height,
+                      'render_matrix': list(matrix), 'pixmap_origin': [pix.x, pix.y]})
+    return crops
+
+
+def load_prepared(folder, page_count):
+    """Check the prepared manifest and restrict role evidence to rendered source paths."""
+    prepared = read(folder / 'pages/prepared.json')
+    files = prepared['files']
+    pages = [folder / 'pages' / f'page-{n:04d}.png' for n in range(1, page_count + 1)]
+    canonical = [p.with_suffix(suffix) for p in pages for suffix in ('.png', '.txt', '.json')]
+    if any(p.resolve() != p for p in canonical):
+        raise ValueError('source page manifest includes non-source or noncanonical files')
+    if any(rel(p) not in files for p in pages):
+        raise ValueError('canonical source page manifest is incomplete')
+
+    allowed = {rel(p) for p in canonical}
+    crops = prepared.get('source_crops', [])
+    if not isinstance(crops, list):
+        raise ValueError('invalid source crop manifest')
+    previous_page, previous_part = 0, 0
+    for crop in crops:
+        if not isinstance(crop, dict) or set(crop) != {
+                'page_no', 'part_no', 'bbox_norm', 'image_path', 'image_sha256',
+                'width', 'height', 'render_matrix', 'pixmap_origin'}:
+            raise ValueError('invalid source crop manifest entry')
+        page_no, part_no = crop['page_no'], crop['part_no']
+        if (type(page_no) is not int or not 1 <= page_no <= page_count or page_no < previous_page
+                or type(part_no) is not int or not 1 <= part_no <= MAX_READING_CROPS_PER_PAGE
+                or part_no != (previous_part + 1 if page_no == previous_page else 1)):
+            raise ValueError('invalid source crop page or part order')
+        path = _reading_crop_path(folder, page_no, part_no)
+        if path.resolve() != path or crop['image_path'] != rel(path):
+            raise ValueError('source page manifest includes non-source or noncanonical files')
+        image_path = crop['image_path']
+        if image_path not in files or files[image_path] != crop['image_sha256']:
+            raise ValueError('source crop must match its prepared file binding')
+        bbox, matrix, origin = crop['bbox_norm'], crop['render_matrix'], crop['pixmap_origin']
+        if (not isinstance(bbox, list) or len(bbox) != 4
+                or not all(type(coord) in (int, float) for coord in bbox)
+                or not (0 <= bbox[0] < bbox[2] <= 1 and 0 <= bbox[1] < bbox[3] <= 1)
+                or not isinstance(matrix, list) or len(matrix) != 6
+                or not all(type(value) in (int, float) and math.isfinite(value) for value in matrix)
+                or not isinstance(origin, list) or len(origin) != 2
+                or not all(type(coord) is int for coord in origin)
+                or not all(type(crop[dim]) is int and crop[dim] > 0 for dim in ('width', 'height'))):
+            raise ValueError('invalid source crop geometry')
+        allowed.add(image_path)
+        previous_page, previous_part = page_no, part_no
+    if not set(files) <= allowed:
+        raise ValueError('source page manifest includes non-source or noncanonical files')
+    verify_binding(files)
+    return prepared, pages, crops
+
+
 def prepare(job_path):
     job, run, ctx = load_job(job_path)
     if not ctx.scope['allow_grading']:
@@ -73,17 +172,20 @@ def prepare(job_path):
     if type(edge) is not int or not 1000 <= edge <= 10000:
         raise ValueError('render_long_edge_px outside supported range')
     params = {'source_sha256': job['source']['sha256'], 'renderer': 'pymupdf ' + pdf.VersionBind,
-              'long_edge_px': edge, 'annots': True, 'page_count': job['page_count']}
+              'long_edge_px': edge, 'annots': True, 'page_count': job['page_count'],
+              'reading_crops_version': READING_CROPS_VERSION}
     done = pages / 'prepared.json'
     if done.exists():
         old = read(done)
         if old['parameters'] == params:
-            verify_binding(old['files'])
+            load_prepared(folder, job['page_count'])
             return {'submission_id': job['submission_id'], 'state': 'prepared', 'cache': 'verified'}
-        if (folder / 'initial.json').exists():
-            raise ValueError('render parameters changed after judgment; preserve old evidence and start a new run')
+    if (folder / 'initial.json').exists() or any((folder / 'reviews').glob('*.notes.receipt.json')):
+        raise ValueError(
+            'render parameters or manifest changed after judgment or sealed notes; preserve old evidence and start a new run')
     pages.mkdir(exist_ok=True)
     files = []
+    crops = []
     with pdf.open(resolve(job['source']['path'])) as doc:
         if doc.needs_pass or len(doc) != job['page_count']:
             raise ValueError('PDF page count/password changed')
@@ -100,7 +202,9 @@ def prepare(job_path):
                        'rotation_matrix': list(page.rotation_matrix), 'derotation_matrix': list(page.derotation_matrix),
                        'renderer': params['renderer'], 'annots': True})
             files += [target, target.with_suffix('.txt'), target.with_suffix('.json')]
-    write_json(done, {'parameters': params, 'files': binding(files)})
+            crops.extend(_render_reading_crops(folder, page, n, zoom))
+    files += [resolve(crop['image_path']) for crop in crops]
+    write_json(done, {'parameters': params, 'files': binding(files), 'source_crops': crops})
     return {'submission_id': job['submission_id'], 'state': 'prepared', 'pages': job['page_count'], 'cache': 'rendered, not yet viewed'}
 
 
@@ -170,7 +274,7 @@ def accept_initial(job_path, record_path, audit_draft):
         raise ValueError('initial identity/run mismatch')
     if record['source'] != job['source'] or record['reading']['page_count'] != job['page_count']:
         raise ValueError('initial source/page count mismatch')
-    verify_binding(read(folder / 'pages/prepared.json')['files'])
+    load_prepared(folder, job['page_count'])
     validate_images(folder, record['reading']['images_viewed'], job['page_count'])
     draft = read(resolve(audit_draft))
     validate_new_text(draft, label='initial_audit')
@@ -529,14 +633,14 @@ def scan(run_path, *, write=False):
         try:
             if entry.get('technical_error'):
                 raise ValueError(entry['technical_error'])
-            load_job(folder / 'job.json', validated_run=loaded)
+            job, _, _ = load_job(folder / 'job.json', validated_run=loaded)
             if not (folder / 'initial.json').exists():
                 decision_inputs.check_review_subjects(folder)
                 if decision_inputs.subject_decision_members(folder):
                     raise ValueError('submission decision artifacts require an accepted initial')
                 item['state'] = 'prepared' if (folder / 'pages/prepared.json').exists() else 'queued'
                 if item['state'] == 'prepared':
-                    verify_binding(read(folder / 'pages/prepared.json')['files'])
+                    load_prepared(folder, job['page_count'])
             else:
                 expected = {}
                 final, state, _ = recompute(folder, ctx, selected, validated_run=loaded,

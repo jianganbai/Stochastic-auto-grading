@@ -1,6 +1,7 @@
 """Public CLI for a repository-local, Agent-operated grading workflow."""
 import argparse
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -69,15 +70,29 @@ def export(run_path):
 def ruling(args):
     from evidence import capture
     import runfiles
+    from text_integrity import validate_new_text
+
     job, run, ctx = runfiles.load_job(args.job)
     folder = resolve(job['output_dir'])
-    provenance = [capture(run, p) for p in (args.record, args.question, args.reply)]
-    source, question, reply = (resolve(item['path']) for item in provenance)
-    data = read(source)
+    inputs = []
+    texts = {}
+    for field in ('record', 'question', 'reply'):
+        path = resolve(getattr(args, field))
+        draft = path.read_bytes()
+        try:
+            texts[field] = draft.decode('utf-8-sig')
+        except UnicodeDecodeError as exc:
+            raise ValueError(f'ruling.{field}: input must be UTF-8 ({rel(path)})') from exc
+        inputs.append((path, sha256(draft).hexdigest()))
+    data = json.loads(texts['record'])
+    validate_new_text({**texts, 'record': data, 'scope_and_replacement_note': args.note,
+                       'message_id': args.message_id}, label='ruling')
     if any(d['authority'] != 'teacher' for d in data['decisions']):
         raise ValueError('ruling command only records explicit teacher replies')
-    if not question.read_text(encoding='utf-8-sig').strip() or not reply.read_text(encoding='utf-8-sig').strip():
+    if not texts['question'].strip() or not texts['reply'].strip():
         raise ValueError('save the actual question and original reply first')
+    provenance = [capture(run, path, digest) for path, digest in inputs]
+    source, question, reply = (resolve(item['path']) for item in provenance)
     records.finalize_record(folder / 'initial.json', runfiles.review_paths(folder), source, ctx)
     target = folder / 'teacher_rulings.json'
     archive(target)

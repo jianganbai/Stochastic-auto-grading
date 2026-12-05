@@ -431,6 +431,8 @@ def _role_instructions(path, role):
 
 def build_worker_packet(job_path, role):
     """Build a source-bound initial/blind packet without prior grading content."""
+    from runfiles import load_prepared
+
     if role == 'review':
         role = 'blind_review'
     if role not in {'initial', 'blind_review'}:
@@ -442,14 +444,7 @@ def build_worker_packet(job_path, role):
     spec = read(spec_path)
     role_path = resolve(job['role_spec_path'])
     prepared_path = folder / 'pages/prepared.json'
-    prepared = read(prepared_path)
-    verify_binding(prepared['files'])
-    images = [folder / 'pages' / f'page-{n:04}.png' for n in range(1, job['page_count'] + 1)]
-    canonical = {rel(p.with_suffix(suffix)) for p in images for suffix in ('.png', '.txt', '.json')}
-    if not set(prepared['files']) <= canonical:
-        raise ValueError('source page manifest includes non-source or noncanonical files')
-    if not all(rel(p) in prepared['files'] for p in images):
-        raise ValueError('canonical source page manifest is incomplete')
+    prepared, images, crops = load_prepared(folder, job['page_count'])
     state = policy_state(run, job['submission_id'])
     general = [{k: p[k] for k in ('case_id', 'resolution_id', 'question_ids', 'applicability',
                'outcome', 'deduction_units', 'paired_examples')} for p in state['patterns']
@@ -467,7 +462,7 @@ def build_worker_packet(job_path, role):
     paths += [resolve(m['path']) for m in materials]
     value = {'schema_version': '1.0', 'kind': 'worker_packet', 'role': role,
              'submission_id': job['submission_id'], 'job_path': rel(job_path),
-             'source': job['source'], 'source_pages': [rel(p) for p in images],
+             'source': job['source'], 'source_pages': [rel(p) for p in images], 'source_crops': crops,
              'problem_materials': materials, 'requirements': spec['requirements'],
              'deduction_rules': spec['deduction_rules'], 'scoring': ctx.assignment['scoring'],
              'role_instructions': _role_instructions(role_path, role),
