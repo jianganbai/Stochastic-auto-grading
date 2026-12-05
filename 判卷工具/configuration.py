@@ -12,7 +12,7 @@ import uuid
 
 import records
 import quality
-from common import ROOT, read, sha, rel, resolve, safe_id, write_json, write_bytes, now
+from common import ROOT, read, sha, rel, resolve, safe_id, verify_binding, write_json, write_bytes, now
 
 
 def discover_environment():
@@ -114,7 +114,7 @@ def effective(spec, profile=None):
     return resolved_scoring, review, grading
 
 
-def initialize(spec_path, scope_path, environment_path, run_path):
+def initialize(spec_path, scope_path, environment_path, run_path, *, supplement=None):
     import pymupdf as pdf
     spec_path, scope_path, environment_path, run = map(resolve, (spec_path, scope_path, environment_path, run_path))
     spec, scope, env = read(spec_path), read(scope_path), read(environment_path)
@@ -175,10 +175,13 @@ def initialize(spec_path, scope_path, environment_path, run_path):
         inputs.append({'original_path': rel(src), 'snapshot_path': rel(logical),
                        'sha256': sha(dest), 'bytes': dest.stat().st_size})
     problem, rubric = resolve(spec['problem_source']), resolve(spec['rubric'])
+    material_digests = {item['snapshot_path']: item['sha256'] for item in inputs}
     config = {'schema_version': '1.0', 'assignment_id': aid,
               'assignment_version': spec.get('assignment_version', '1.0'), 'path_base': 'workspace_root',
-              'input_dir': rel(input_dir), 'problem_source': {'path': rel(material_map[problem]), 'sha256': sha(problem)},
-              'rubric': {'path': rel(material_map[rubric]), 'version': spec['rubric_version'], 'sha256': sha(rubric)},
+              'input_dir': rel(input_dir), 'problem_source': {'path': rel(material_map[problem]),
+                  'sha256': material_digests[rel(material_map[problem])]},
+              'rubric': {'path': rel(material_map[rubric]), 'version': spec['rubric_version'],
+                  'sha256': material_digests[rel(material_map[rubric])]},
               'host_profile': rel(run / 'snapshot/environment.json'), 'question_ids': spec['question_ids'],
               'scoring': scoring, 'review_policy': review,
               'calibration': {'maximum_submissions': len(sources), 'candidate_files': [], 'suggested_files': [],
@@ -197,6 +200,10 @@ def initialize(spec_path, scope_path, environment_path, run_path):
                'phase': scope['phase'], 'render_long_edge_px': env.get('render_default_long_edge_px', 2600)}, immutable=True)
     if profile:
         write_json(snapshot / 'course_profile.json', profile, immutable=True)
+    intake_hashes = None
+    if supplement is not None:
+        from supplements import freeze_intake
+        intake_hashes = freeze_intake(run, snapshot, scope, config, grading, supplement)
     instructions = ROOT / '判卷指南/通用'
     for src in instructions.glob('*.md'):
         write_bytes(snapshot / 'instructions' / src.name, src.read_bytes(), immutable=True)
@@ -212,6 +219,8 @@ def initialize(spec_path, scope_path, environment_path, run_path):
     entries = []
     for n, source in enumerate(sources, 1):
         digest = sha(source)
+        if intake_hashes is not None and digest != intake_hashes[rel(source)]:
+            raise ValueError('supplement source changed during initialization')
         sid = 's-' + hashlib.sha256((rel(source) + '\n' + digest).encode('utf-8')).hexdigest()[:16]
         directory = run / 'submissions' / sid
         target = stage / 'submissions' / sid
@@ -245,6 +254,8 @@ def initialize(spec_path, scope_path, environment_path, run_path):
         frozen[rel(run / p.relative_to(stage))] = sha(p)
     write_json(stage / 'snapshot_manifest.json', {'schema_version': '1.0', 'materials': inputs,
                'frozen_files': frozen, 'code_hashes': code_hashes}, immutable=True)
+    if intake_hashes is not None:
+        verify_binding(intake_hashes)
     os.replace(stage, run)
     return {'run': rel(run), 'submissions': len(entries), 'technical_errors': sum(bool(e['technical_error']) for e in entries),
             'state': 'initialized; no student answers graded'}

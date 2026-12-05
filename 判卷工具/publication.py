@@ -18,10 +18,11 @@ from urllib.parse import quote
 import pymupdf as pdf
 from PIL import Image
 import records
-from feedback import build_plan, verify_plan
+from feedback import DRAFT, build_plan, verify_plan
 from output_tools import render_one
 from runfiles import load_run, recompute, review_paths, require_selection
 from common import ROOT, read, sha, rel, resolve, verify_binding, binding, write_json, write_bytes, archive, now, safe_id
+from decision_inputs import capture_policy, merge_bindings, policy_members, read_bound, subject_members
 
 
 class ValidationSession:
@@ -32,32 +33,29 @@ class ValidationSession:
     again before a release can commit or update its current pointer.
     """
     def __init__(self, run_path):
+        root = resolve(run_path)
+        manifest_path = root / 'snapshot_manifest.json'
+        manifest, manifest_digest = read_bound(manifest_path)
         self.loaded = load_run(run_path)
         self.run, self.ctx, self.entries = self.loaded
+        selection_path = self.run / 'clean_review_selection.json'
+        if not selection_path.is_file():
+            require_selection(*self.loaded)
+        selection, selection_digest = read_bound(selection_path)
         self.selected = require_selection(*self.loaded)
-        manifest = read(self.run / 'snapshot_manifest.json')
         self.local_frozen = {p:h for p,h in manifest['frozen_files'].items()
                              if resolve(p).is_relative_to(self.run / 'submissions')}
         self.shared = {p:h for p,h in manifest['frozen_files'].items()
                        if not resolve(p).is_relative_to(self.run / 'submissions')}
-        self.shared.update(manifest['code_hashes'])
-        self.shared.update(read(self.run / 'clean_review_selection.json')['initial_bindings'])
-        self.shared.update(binding([self.run / 'snapshot_manifest.json', self.run / 'clean_review_selection.json']))
+        merge_bindings(self.shared, manifest['code_hashes'])
+        merge_bindings(self.shared, selection['initial_bindings'])
+        merge_bindings(self.shared, {rel(manifest_path): manifest_digest, rel(selection_path): selection_digest})
         self.cache = {}
         self.topologies = {}
-        self.policy_topology = self._policy_topology()
-        self.shared.update(binding([self.run / p for p in self.policy_topology]))
-
-    def _policy_topology(self):
-        return tuple(sorted(p.relative_to(self.run).as_posix()
-                            for p in (self.run / 'policy_cases').rglob('*.json')))
-
-    @staticmethod
-    def _topology(folder):
-        patterns = ('reviews/*.review.json', 'reviews/*.supplemental.json',
-                    'lifecycle/**/*.json',
-                    'teacher_rulings*.json')
-        return tuple(sorted({p.relative_to(folder).as_posix() for pattern in patterns for p in folder.glob(pattern)}))
+        self.policy_topology = policy_members(self.run)
+        self.policy_view = capture_policy(self.run)
+        merge_bindings(self.shared, self.policy_view['bindings'])
+        self.verify()
 
     def validate(self, path):
         path = resolve(path)
@@ -66,13 +64,17 @@ class ValidationSession:
         if path in self.cache:
             record, bindings = self.cache[path]
             verify_binding(bindings)
+            if subject_members(path.parent) != self.topologies[path.parent]:
+                raise ValueError('review/lifecycle input set changed during validation')
             return deepcopy(record), self.ctx
         folder = path.parent
-        topology = self._topology(folder)
-        expected, state, dependencies = recompute(folder, self.ctx, self.selected, validated_run=self.loaded)
+        topology = subject_members(folder)
+        observed = {}
+        expected, state, _ = recompute(folder, self.ctx, self.selected, validated_run=self.loaded,
+                                       policy_view=self.policy_view, dependency_bindings=observed)
         if expected is None or state not in {'ready', 'final'}:
             raise ValueError('mathematical/quality stages not closed: ' + state)
-        stored = read(path)
+        stored, final_digest = read_bound(path)
         records.validate_schema(stored, ROOT / '判卷指南/通用/schemas/student_record.schema.json')
         if stored['stage'] != 'final' or stored['questions'] != expected['questions']:
             raise ValueError('final questions do not match reviewed recomputation')
@@ -84,34 +86,34 @@ class ValidationSession:
         if stored['release']['state'] not in {'ready', 'final'}:
             raise ValueError('final release is not ready')
         ledger_path = folder / 'final_dependencies.json'
-        ledger = read(ledger_path)
-        verify_binding(ledger['bindings'])
-        if ledger['final_sha256'] != sha(path) or set(ledger['bindings']) != {rel(p) for p in dependencies}:
+        ledger, ledger_digest = read_bound(ledger_path)
+        if ledger['final_sha256'] != final_digest or ledger['bindings'] != observed:
             raise ValueError('stale final dependency ledger; run finalize')
         personal = {p:h for p,h in self.local_frozen.items() if resolve(p).is_relative_to(folder)}
-        personal.update(ledger['bindings'])
-        personal.update(binding([path, ledger_path]))
-        personal[rel(resolve(stored['source']['path']))] = stored['source']['sha256']
+        merge_bindings(personal, observed)
+        merge_bindings(personal, {rel(path): final_digest, rel(ledger_path): ledger_digest,
+                                 stored['source']['path']: stored['source']['sha256']})
         verify_binding(personal)
-        self.cache[path] = (deepcopy(stored), personal)
-        if self._topology(folder) != topology:
+        if subject_members(folder) != topology:
             raise ValueError('review/lifecycle input set changed during validation')
+        self.cache[path] = (deepcopy(stored), personal)
         self.topologies[folder] = topology
         return stored, self.ctx
 
     def verify(self):
         verify_binding(self.shared)
         for _, bindings in self.cache.values():verify_binding(bindings)
-        if self._policy_topology() != self.policy_topology:
+        if policy_members(self.run) != self.policy_topology:
             raise ValueError('policy case input set changed during validation')
         for folder, expected in self.topologies.items():
-            if self._topology(folder) != expected:
+            if subject_members(folder) != expected:
                 raise ValueError('review/lifecycle input set changed during validation')
 
-    def dependencies(self):
-        paths = set(self.shared)
-        for _, bindings in self.cache.values():paths.update(bindings)
-        return [resolve(p) for p in sorted(paths)]
+    def expected_bindings(self):
+        expected = dict(self.shared)
+        for _, bindings in self.cache.values():
+            merge_bindings(expected, bindings)
+        return expected
 
 
 def validate_current_final(path, *, session=None):
@@ -120,16 +122,51 @@ def validate_current_final(path, *, session=None):
     return current.validate(path)
 
 
-def render_run(run_path, selected_ids=None, *, refresh=False):
-    run, _, entries = load_run(run_path)
-    ids = set(selected_ids) if selected_ids else {e['submission_id'] for e in entries}
-    if not ids <= {e['submission_id'] for e in entries}:
+def _feedback_entries(entries, selected_ids):
+    available = {e['submission_id'] for e in entries}
+    ids = set(selected_ids) if selected_ids is not None else available
+    if not ids <= available:
         raise ValueError('unknown selected submission')
+    return [entry for entry in entries if entry['submission_id'] in ids]
+
+
+def probe_feedback(run_path, ids=None, environment=None):
+    """Use the selected TeX toolchain to check available, confirmed names."""
+    from student_feedback import probe_environment
+
+    run, _, manifest = load_run(run_path)
+    entries = _feedback_entries(manifest, ids)
+    path = resolve(environment) if environment is not None else run / 'snapshot/environment.json'
+    choices, names, omitted = [], [], []
+    for entry in entries:
+        folder = resolve(entry['output_dir'])
+        record_path = next((p for p in (folder / 'final.json', folder / 'initial.json') if p.is_file()), None)
+        identity = read(record_path).get('identity', {}) if record_path is not None else {}
+        sid = entry['submission_id']
+        if identity.get('status') == 'confirmed':
+            choices.append(sid)
+            names.append(identity['name'])
+        else:
+            omitted.append(sid)
+    profile_bytes = path.read_bytes()
+    return {**probe_environment(json.loads(profile_bytes.decode('utf-8-sig')), names),
+            'environment': {'path': rel(path), 'sha256': hashlib.sha256(profile_bytes).hexdigest()},
+            'checked_submissions': choices, 'unconfirmed_submissions': omitted}
+
+
+def render_run(run_path, selected_ids=None, *, refresh=False, environment=None):
+    run, _, manifest = load_run(run_path)
+    entries = _feedback_entries(manifest, selected_ids)
+    profile = run / 'snapshot/environment.json'
+    expected_environment = None
+    if environment is not None and entries:
+        from evidence import capture
+        captured = capture(run, environment)
+        expected_environment = {key: captured[key] for key in ('path', 'sha256')}
+        profile = resolve(expected_environment['path'])
     results = []
     for entry in entries:
         sid = entry['submission_id']
-        if sid not in ids:
-            continue
         folder = resolve(entry['output_dir'])
         try:
             final = folder / 'final.json'
@@ -140,7 +177,14 @@ def render_run(run_path, selected_ids=None, *, refresh=False):
                     archive(folder / name)
                 write_json(folder / 'feedback_plan.json', build_plan(final, config=run / 'snapshot/assignment.json',
                            scope=run / 'run_scope.json', overrides=overrides))
-            results.append(render_one(final, overrides=overrides))
+            result = render_one(final, environment=profile, overrides=overrides)
+            layout = read(folder / 'feedback_layout.json')
+            if expected_environment is not None and layout.get('render_environment') != expected_environment:
+                raise ValueError('rendered environment differs from captured profile')
+            result['environment'] = layout.get('render_environment')
+            result['warnings'] = [{**warning, 'figure': figure['label']} for figure in layout['figures']
+                                  for warning in figure.get('evidence_warnings', [])]
+            results.append(result)
         except Exception as exc:
             results.append({'submission_id': sid, 'state': 'output_error', 'error': type(exc).__name__ + ': ' + str(exc)})
     return results
@@ -179,35 +223,61 @@ def visible_math_at_anchor(document, anchor):
 
 
 def inspect_output(folder, *, session=None):
+    from student_feedback import INTERNAL, PRESENTATION_VERSION, render_figure, screenshot_options
+
     folder = resolve(folder)
+    plan_path, layout_path, pdf_path = (folder / name for name in ('feedback_plan.json', 'feedback_layout.json', 'feedback.pdf'))
+    bound = binding([folder / 'final.json', folder / 'final_dependencies.json'])
     record, ctx = validate_current_final(folder / 'final.json', session=session)
     run = folder.parent.parent
-    plan = read(folder / 'feedback_plan.json')
+    plan, plan_digest = read_bound(plan_path)
     verify_plan(plan, folder / 'final.json', scope=run / 'run_scope.json')
-    layout = read(folder / 'feedback_layout.json')
+    layout, layout_digest = read_bound(layout_path)
+    pdf_bytes = pdf_path.read_bytes()
+    bound.update({rel(plan_path): plan_digest, rel(layout_path): layout_digest,
+                  rel(pdf_path): hashlib.sha256(pdf_bytes).hexdigest()})
     visible = {f['finding_id']: f for q in record['questions'] for f in q['findings'] if f['review_state'] == 'confirmed'}
     if {f['finding_id'] for f in layout['findings']} != set(visible) or set(plan['findings']) != set(visible):
         raise ValueError('observation/finding/feedback coverage mismatch')
-    dependencies = [folder / leaf for leaf in ('final.json', 'final_dependencies.json', 'feedback_plan.json',
-                    'feedback_layout.json', 'feedback.pdf')]
-    issues, texts, bodies, embedded, viewed = [], [], [], set(), []
-    with pdf.open(folder / 'feedback.pdf') as doc:
+    issues, warnings, texts, bodies, embedded, viewed = [], [], [], [], set(), []
+    environment = layout.get('render_environment')
+    environment_path = None
+    if environment is not None:
+        if not isinstance(environment, dict) or set(environment) != {'path', 'sha256'}:
+            issues.append('invalid feedback render environment binding')
+        else:
+            try:
+                environment_path = resolve(environment['path'])
+                if rel(environment_path) != environment['path'] or not environment_path.is_file():
+                    raise ValueError('environment must reference an existing workspace file')
+                if environment_path.parent == run / 'evidence' / 'sha256' and environment_path.stem != environment['sha256']:
+                    raise ValueError('captured environment filename must match its SHA-256')
+                merge_bindings(bound, binding([environment_path]))
+            except (TypeError, ValueError):
+                environment_path = None
+                issues.append('invalid feedback render environment path')
+    elif layout.get('presentation_version') == PRESENTATION_VERSION or plan.get('presentation_version') == PRESENTATION_VERSION:
+        issues.append('feedback render environment binding missing')
+    with pdf.open(stream=pdf_bytes, filetype='pdf') as doc:
         count = len(doc)
         for item in layout['findings']:
-            if plan['findings'][item['finding_id']].get('correct_math') and layout.get('presentation_version') == 'student-v3':
+            if (plan['findings'][item['finding_id']].get('correct_math')
+                    and layout.get('presentation_version') in {'student-v3', PRESENTATION_VERSION}):
                 if not item.get('math_anchor') or not visible_math_at_anchor(doc, item['math_anchor']):
                     issues.append('displayed correction formula missing: ' + item['finding_id'])
         for n, page in enumerate(doc, 1):
             texts.append(page.get_text())
             bodies.append(page_body_text(page))
             ip = folder / 'feedback_preview' / f'page-{n:04}.png'
+            preview_bytes = ip.read_bytes()
+            preview_digest = hashlib.sha256(preview_bytes).hexdigest()
             zoom = 1800 / max(page.rect.width, page.rect.height)
             pix = page.get_pixmap(matrix=pdf.Matrix(zoom, zoom), alpha=False)
-            with Image.open(ip) as image:
+            with Image.open(io.BytesIO(preview_bytes)) as image:
                 if image.convert('RGB').tobytes() != pix.samples:
                     issues.append('preview does not match PDF page ' + str(n))
-            dependencies.append(ip)
-            viewed.append({'page': n, 'path': rel(ip), 'sha256': sha(ip)})
+            merge_bindings(bound, {rel(ip): preview_digest})
+            viewed.append({'page': n, 'path': rel(ip), 'sha256': preview_digest})
             if any(link.get('uri') or link.get('file') for link in page.get_links()):
                 issues.append('external link in student PDF')
             for item in page.get_image_info():
@@ -224,7 +294,7 @@ def inspect_output(folder, *, session=None):
     cjk = lambda s: ''.join(re.findall(r'[\u4e00-\u9fff]', s))
     if record['identity']['name'] not in text or record['identity']['student_id'] not in text or record['release']['score'] not in text:
         issues.append('identity/score missing in PDF')
-    if re.search(r'评分依据|教师|裁定|复核|初判|原文件|按记录|本项为建议', text):
+    if DRAFT.search(text) or INTERNAL.search(text):
         issues.append('internal wording in PDF')
     if ctx.phase == 'calibration' and '校准草稿' not in text:
         issues.append('draft marker missing')
@@ -244,19 +314,23 @@ def inspect_output(folder, *, session=None):
                 issues.append('feedback body missing: ' + item['finding_id'] + '.' + field)
         if finding['applied_units'] == 0 and '不扣分' not in item['heading']:
             issues.append('zero-unit error not labeled')
+    regions = {r['region_id']: r for r in record['reading']['regions']}
     for figure in layout['figures']:
         ip = folder / figure['name']
-        if sha(ip) != figure['image_sha256'] or sha(resolve(figure['source_page'])) != figure['source_page_sha256']:
+        crop_bytes = ip.read_bytes()
+        crop_digest = hashlib.sha256(crop_bytes).hexdigest()
+        source_page = resolve(figure['source_page'])
+        page_digest = sha(source_page)
+        if crop_digest != figure['image_sha256'] or page_digest != figure['source_page_sha256']:
             issues.append('source/crop image changed')
-        with Image.open(ip) as image:
-            if hashlib.sha256(image.convert('RGB').tobytes()).hexdigest() not in embedded:
-                issues.append('declared evidence not embedded in PDF')
+        with Image.open(io.BytesIO(crop_bytes)) as image:
+            crop_size, crop_pixels = image.size, image.convert('RGB').tobytes()
+        if hashlib.sha256(crop_pixels).hexdigest() not in embedded:
+            issues.append('declared evidence not embedded in PDF')
         if figure['label'] not in compact:
             issues.append('figure reference missing')
-        dependencies += [ip, resolve(figure['source_page'])]
+        merge_bindings(bound, {rel(ip): crop_digest, rel(source_page): page_digest})
         if 'render_options' in figure:
-            from student_feedback import render_figure, screenshot_options
-            regions = {r['region_id']: r for r in record['reading']['regions']}
             rid = figure['region_id']
             if rid not in regions:
                 issues.append('figure references unknown region')
@@ -264,21 +338,26 @@ def inspect_output(folder, *, session=None):
             options = screenshot_options(plan, rid)
             if figure['render_options'] != options:
                 issues.append('figure settings differ from bound display plan')
+            if figure.get('source_pdf'):
+                merge_bindings(bound, binding([resolve(figure['source_pdf'])]))
             expected_image, expected_info = render_figure(record, folder / 'final.json', regions[rid], options)
+            warnings.extend({**warning, 'figure': figure['label']}
+                            for warning in expected_info.pop('evidence_warnings', ()))
             if any(figure.get(key) != value for key, value in expected_info.items()):
                 issues.append('figure source geometry differs from rendering')
-            with Image.open(ip) as image:
-                if image.size != expected_image.size or image.convert('RGB').tobytes() != expected_image.tobytes():
-                    issues.append('figure differs from source region rendering')
-            if figure.get('source_pdf'):
-                dependencies.append(resolve(figure['source_pdf']))
+            if crop_size != expected_image.size or crop_pixels != expected_image.tobytes():
+                issues.append('figure differs from source region rendering')
     log = folder / 'feedback.log'
     if log.exists():
-        dependencies.append(log)
-        if 'Missing character:' in log.read_text(encoding='utf-8', errors='replace'):
+        log_bytes = log.read_bytes()
+        merge_bindings(bound, {rel(log): hashlib.sha256(log_bytes).hexdigest()})
+        if 'Missing character:' in log_bytes.decode('utf-8', errors='replace'):
             issues.append('font has missing characters')
+    if environment_path is not None and bound[rel(environment_path)] != environment['sha256']:
+        issues.append('feedback render environment changed')
+    verify_binding(bound)
     return {'submission_id': record['submission_id'], 'phase': ctx.phase, 'page_count': count,
-            'score': record['release']['score'], 'issues': issues, 'bindings': binding(list(dict.fromkeys(dependencies))),
+            'score': record['release']['score'], 'issues': issues, 'warnings': warnings, 'bindings': bound,
             'preview_pages': viewed, 'all_pages_actually_viewed': False, 'scope': 'mechanical checks only'}
 
 
@@ -290,6 +369,7 @@ def accept_qa(folder, reviewer, attest, visual_issues=None):
     result.update(reviewed_by=reviewer, reviewed_at=now(), all_pages_actually_viewed=True,
                   scope='named reviewer attests actual receipt/inspection of every current preview page',
                   status='passed' if not result['issues'] else 'failed')
+    verify_binding(result['bindings'])
     archive(resolve(folder) / 'qa.json')
     write_json(resolve(folder) / 'qa.json', result)
     return result
@@ -301,7 +381,7 @@ def release(run_path, selected_ids=None, *, write=False, transaction=None, progr
     ids = set(selected_ids) if selected_ids else {e['submission_id'] for e in entries}
     if not ids <= {e['submission_id'] for e in entries}:
         raise ValueError('unknown publication selection')
-    chosen, deps, names = [], [run / 'clean_review_selection.json', run / 'snapshot_manifest.json'], set()
+    chosen, expected, names, warnings = [], {}, set(), []
     total = len(ids)
     completed = 0
     for entry in entries:
@@ -313,30 +393,37 @@ def release(run_path, selected_ids=None, *, write=False, transaction=None, progr
         if progress is not None:progress(update)
         else:print(json.dumps(update, ensure_ascii=False), file=sys.stderr, flush=True)
         record, _ = validate_current_final(folder / 'final.json', session=session)
-        qa = read(folder / 'qa.json')
-        verify_binding(qa['bindings'])
+        qa_path = folder / 'qa.json'
+        qa, qa_digest = read_bound(qa_path)
         current = inspect_output(folder, session=session)
         if qa.get('status') != 'passed' or qa.get('all_pages_actually_viewed') is not True or qa.get('issues') or current['issues'] or qa['bindings'] != current['bindings']:
             raise ValueError('current passing visual QA required: ' + entry['submission_id'])
+        if current.get('warnings'):
+            warnings.append({'submission_id': entry['submission_id'], 'warnings': current['warnings']})
         safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', record['identity']['student_id'] + '_' + record['identity']['name'])[:100]
         name = safe_name + '_' + entry['submission_id'] + '_反馈.pdf'
-        if name in names:
+        if name.casefold() in names:
             raise ValueError('duplicate delivery filename')
-        names.add(name)
+        names.add(name.casefold())
+        pdf_path = rel(folder / 'feedback.pdf')
+        pdf_digest = qa['bindings'][pdf_path] if pdf_path in qa['bindings'] else sha(folder / 'feedback.pdf')
+        merge_bindings(expected, qa['bindings'])
+        merge_bindings(expected, {rel(qa_path): qa_digest, pdf_path: pdf_digest})
         chosen.append({'submission_id': entry['submission_id'], 'name': record['identity']['name'],
                        'student_id': record['identity']['student_id'], 'score': record['release']['score'],
-                       'source_pdf': rel(folder / 'feedback.pdf'), 'filename': name, 'sha256': sha(folder / 'feedback.pdf')})
-        deps += [folder / 'qa.json', folder / 'final_dependencies.json'] + [resolve(p) for p in qa['bindings']]
+                       'source_pdf': pdf_path, 'filename': name, 'sha256': pdf_digest})
     if not chosen:
         raise ValueError('nothing selected')
     session.verify()
-    deps += session.dependencies()
+    merge_bindings(expected, session.expected_bindings())
+    verify_binding(expected)
     if not write:
-        return {'write': False, 'eligible': len(chosen), 'phase': ctx.phase, 'scope': 'local delivery only'}
+        return {'write': False, 'eligible': len(chosen), 'phase': ctx.phase, 'scope': 'local delivery only',
+                'warnings': warnings}
     tx = safe_id(transaction) if transaction else 'release-' + uuid.uuid4().hex[:16]
     parent = ROOT / 'output' / ctx.assignment['assignment_id'] / run.name / ('calibration' if ctx.phase == 'calibration' else 'production')
     staging, committed = parent / ('.staging-' + tx), parent / tx
-    planned = {'transaction': tx, 'run': rel(run), 'phase': ctx.phase, 'bindings': binding(list(dict.fromkeys(deps))), 'students': chosen}
+    planned = {'transaction': tx, 'run': rel(run), 'phase': ctx.phase, 'bindings': expected, 'students': chosen}
     if committed.exists():
         manifest = read(committed / 'release.json')
         if manifest['plan'] != planned:
@@ -377,4 +464,4 @@ def release(run_path, selected_ids=None, *, write=False, transaction=None, progr
     write_json(parent / 'current.json', {'transaction': tx, 'directory': rel(committed),
                'release_sha256': sha(committed / 'release.json'), 'phase': ctx.phase})
     return {'write': True, 'transaction': tx, 'students': len(chosen), 'directory': rel(committed),
-            'resume': 'repeat with the same --transaction if interrupted', 'external_messages_sent': 0}
+            'warnings': warnings, 'resume': 'repeat with the same --transaction if interrupted', 'external_messages_sent': 0}

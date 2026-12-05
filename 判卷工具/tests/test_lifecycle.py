@@ -292,6 +292,8 @@ class LifecycleWorkflowTest(unittest.TestCase):
         question, reply = self.teacher_files()
         accepted = lifecycle.record_event(self.folder / 'job.json', draft, question, reply)
         self.assertEqual(lifecycle.record_event(self.folder / 'job.json', draft, question, reply), accepted)
+        common.write_json(draft, dict(reversed(value.items())))
+        self.assertEqual(lifecycle.record_event(self.folder / 'job.json', draft, question, reply), accepted)
         self.assertEqual(runfiles.scan(self.h.run)['submissions'][0]['state'], 'stale_final')
         runfiles.scan(self.h.run, write=True)
         final = common.read(self.folder / 'final.json')
@@ -303,6 +305,73 @@ class LifecycleWorkflowTest(unittest.TestCase):
         common.write_json(draft, value)
         with self.assertRaisesRegex(records.ValidationError, 'same content'):
             lifecycle.record_event(self.folder / 'job.json', draft, question, reply)
+
+    def test_event_captures_supplemental_evidence_and_teacher_text(self):
+        import runfiles
+        self.h.closed_run()
+        draft = self.identity_draft()
+        question, reply = self.teacher_files()
+        appendix = self.h.root / 'appendix.txt'
+        appendix.write_text('Synthetic supporting evidence', encoding='utf-8')
+        originals = (question, reply, appendix)
+        original_bytes = {common.rel(path): path.read_bytes() for path in originals}
+        value = common.read(draft)
+        value['evidence_bindings'] = common.binding([appendix, question])
+        common.write_json(draft, value)
+
+        accepted = lifecycle.record_event(self.folder / 'job.json', draft, question, reply)
+        path = common.resolve(accepted['path'])
+        stored = common.read(path)
+        self.assertEqual(set(stored['evidence_sources']), set(original_bytes))
+        for source, captured in stored['evidence_sources'].items():
+            snapshot = common.resolve(captured)
+            self.assertEqual(snapshot.parent, self.h.run / 'evidence' / 'sha256')
+            self.assertEqual(snapshot.read_bytes(), original_bytes[source])
+            self.assertEqual(common.sha(snapshot), stored['evidence_bindings'][captured])
+        self.assertEqual(stored['teacher_reply']['question_path'], stored['evidence_sources'][common.rel(question)])
+        self.assertEqual(stored['teacher_reply']['reply_path'], stored['evidence_sources'][common.rel(reply)])
+
+        runfiles.scan(self.h.run, write=True)
+        before_edit = runfiles.scan(self.h.run)['submissions'][0]
+        self.assertIn(before_edit['state'], {'ready', 'final'})
+        for original in originals:
+            original.write_text('Different contents after record acceptance', encoding='utf-8')
+        self.assertEqual(runfiles.scan(self.h.run)['submissions'][0], before_edit)
+        dependencies = common.read(self.folder / 'final_dependencies.json')['bindings']
+        self.assertTrue(set(stored['evidence_bindings']) <= set(dependencies))
+        self.assertTrue(set(original_bytes).isdisjoint(dependencies))
+        common.resolve(stored['teacher_reply']['reply_path']).write_text('Tampered snapshot', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'dependency changed'):
+            lifecycle.load_events(self.folder, self.folder / 'initial.json', self.h.ctx)
+
+    def test_claimed_hash_of_teacher_evidence_cannot_be_overwritten(self):
+        self.h.closed_run()
+        draft = self.identity_draft()
+        question, reply = self.teacher_files()
+        value = common.read(draft)
+        value['evidence_bindings'] = common.binding([reply])
+        common.write_json(draft, value)
+        reply.write_text('Teacher text changed after hash was bound', encoding='utf-8')
+
+        with self.assertRaisesRegex(ValueError, 'evidence SHA-256 mismatch'):
+            lifecycle.record_event(self.folder / 'job.json', draft, question, reply)
+        self.assertEqual(lifecycle.event_paths(self.folder), [])
+
+    def test_existing_legacy_event_replays_and_keeps_exact_retry_bytes(self):
+        self.h.closed_run()
+        draft = self.identity_draft()
+        question, reply = self.teacher_files()
+        job = self.folder / 'job.json'
+        with patch.object(lifecycle, '_bind_evidence',
+                          side_effect=lambda value, draft, run, question, reply:
+                          lifecycle._bind_legacy_evidence(value, draft, question, reply)):
+            old = lifecycle.record_event(job, draft, question, reply)
+        path = common.resolve(old['path'])
+        original = path.read_bytes()
+        self.assertNotIn('evidence_sources', common.read(path))
+        self.assertEqual(lifecycle.load_events(self.folder, self.folder / 'initial.json', self.h.ctx), [path])
+        self.assertEqual(lifecycle.record_event(job, draft, question, reply), old)
+        self.assertEqual(path.read_bytes(), original)
 
     def test_invalidation_keeps_historical_review_file(self):
         import runfiles
@@ -337,6 +406,7 @@ class LifecycleWorkflowTest(unittest.TestCase):
         path.unlink()
         with self.assertRaisesRegex(records.ValidationError, 'subject missing'):
             lifecycle.load_events(self.folder, self.folder / 'initial.json', self.h.ctx)
+        common.write_json(draft, dict(reversed(common.read(draft).items())))
         lifecycle.record_event(self.folder / 'job.json', draft, question, reply)
         self.assertEqual(path.read_bytes(), original)
         path.with_suffix('.commit.json').unlink()

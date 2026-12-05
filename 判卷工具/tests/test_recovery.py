@@ -233,6 +233,24 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(states['s-one']['stage'], 'mathematics')
         self.assertEqual(states['s-two']['output_state'], 'qa_needed')
 
+    def test_draft_added_during_report_does_not_invalidate_delivery(self):
+        for sid in self.ids:
+            self.signed(sid)
+        self.release()
+        draft = self.run / 'policy_cases/not-registered/scoring.draft.json'
+
+        def changed(run, folder, **kwargs):
+            common.write_json(draft, {'synthetic': 'working notes'})
+            return self.mechanical(run, folder, **kwargs)
+
+        self.qa_mock.side_effect = changed
+        before = self.files()
+        result = recovery.inspect_run(self.run)
+        self.assertEqual(result['state'], 'complete')
+        self.assertEqual(result['output_counts'], {'delivered': 2})
+        self.assertEqual({name: contents for name, contents in self.files().items()
+                          if name != draft.relative_to(self.root).as_posix()}, before)
+
     def test_unrelated_pending_policy_does_not_stale_another_subject(self):
         self.support_new_sidecars()
         path = self.run / 'policy_cases/case-one/case.json'

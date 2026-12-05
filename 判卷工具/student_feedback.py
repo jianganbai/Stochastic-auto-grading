@@ -1,28 +1,60 @@
 """Student-facing PDF presentation. Never changes grading records or scores."""
-from pathlib import Path
 from decimal import Decimal
-import argparse,hashlib,json,math,re,subprocess
+from pathlib import Path
+import hashlib
+import json
+import math
+import re
 import shutil
+import subprocess
+import tempfile
+
 import pymupdf as pdf
-from PIL import Image
-from feedback import (ROOT,PREAMBLE,tex,_trusted_math,_unmapped_math,build_plan,
+from PIL import Image, ImageChops
+from feedback import (ROOT,PREAMBLE,DRAFT,tex,_trusted_math,math_diagnostics,build_plan,
                       verify_plan,check_feedback_scope,VISIBLE_STATES,
                       counting_text,validate_presentation)
 from output_tools import _atomic_json,consistency_summary
+from text_integrity import validate_new_text
 
-INTERNAL=re.compile(r'评分依据|教师|初判|复核|裁定|候选|校准|本轮|细则|已确认|全卷|本卷|原文件|原卷|核对|覆盖|续页|续写|记录为|记\d+单位|\d+单位|建议|第[ 0-9一二三四五六七八九十、—–-]+页')
+PRESENTATION_VERSION = 'student-v4'
+
+INTERNAL = re.compile(
+    r'评分依据|教师裁定|独立复核|按(?:本次)?细则|按(?:初判|复核|记录|裁定)|原文件|'
+    r'(?:记录为|记|扣)\s*\d+(?:\.\d+)?\s*单位|本项为建议|改进建议|'
+    r'(?<![A-Za-z0-9])(?:case|finding|review|policy)(?:[_#-]\d+|\d{2,})[A-Za-z0-9-]*|'
+    r'(?<![A-Za-z])(?:await(?:s|ing)? (?:confirmation|review|approval)|pending (?:confirmation|review|approval)|'
+    r'needs? (?:confirmation|human review)|proposed (?:units|deduction))(?![A-Za-z])', re.IGNORECASE)
 def read(p):return json.loads(Path(p).read_text(encoding='utf-8'))
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
-def validate_wording(ov):
-    issues=[]
-    for group,fields in [('questions',['method']),('findings',['description','impact','correction'])]:
-        for key,value in ov[group].items():
+
+def validate_wording(plan):
+    """Check effective student-facing prose, excluding preserved audit wording."""
+    issues = []
+    for group, fields in (('questions', ('method',)), ('findings', ('description', 'impact', 'correction'))):
+        for key, wording in plan.get(group, {}).items():
             for field in fields:
-                s=value[field]
-                if INTERNAL.search(s):issues.append(group+'.'+key+'.'+field+': internal wording')
-                if _unmapped_math(s):issues.append(group+'.'+key+'.'+field+': unmapped math')
-    if issues:raise ValueError('; '.join(issues))
+                path = f'{group}.{key}.{field}'
+                value = wording[field]
+                validate_new_text(value, label=path)
+                internal = DRAFT.search(value) or INTERNAL.search(value)
+                if internal:
+                    issues.append(f'{path}: internal wording {internal[0]!r}; describe the mathematical fact or final deduction directly')
+                for issue in math_diagnostics(value):
+                    fix = ('use plain prose or supported symbols, and put reviewed formulas in correct_math'
+                           if group == 'findings' else 'use plain prose or supported symbols')
+                    issues.append(f'{path}: {issue}; {fix}')
+            for field in ('source_math', 'correct_math'):
+                if wording.get(field):
+                    path = f'{group}.{key}.{field}'
+                    validate_new_text(wording[field], label=path)
+                    try:
+                        _trusted_math(wording[field])
+                    except ValueError as exc:
+                        issues.append(f'{path}: {exc}; use a supported TeX math fragment')
+    if issues:
+        raise ValueError('\n'.join(issues))
 
 def source_regions(record,finding):
     regions={r['region_id']:r for r in record['reading']['regions']}
@@ -52,6 +84,32 @@ def screenshot_options(plan, region_id):
     return options
 
 
+def _crop_warnings(page, pixel_box, effective):
+    warnings = []
+    if effective[2] - effective[0] < .22:
+        warnings.append({'code': 'narrow_crop',
+                         'guidance': 'Check that the screenshot includes the full expression; widen horizontal padding if needed.'})
+    x0, y0, x1, y1 = pixel_box
+    width, height = page.size
+    edges = []
+    if 0 < x0 < width:
+        edges.append(('left', (x0-1, y0, x0, y1), (x0, y0, x0+1, y1)))
+    if 0 < y0 < height:
+        edges.append(('top', (x0, y0-1, x1, y0), (x0, y0, x1, y0+1)))
+    if 0 < x1 < width:
+        edges.append(('right', (x1-1, y0, x1, y1), (x1, y0, x1+1, y1)))
+    if 0 < y1 < height:
+        edges.append(('bottom', (x0, y1-1, x1, y1), (x0, y1, x1, y1+1)))
+    dark = [255 if level < 100 else 0 for level in range(256)]
+    for edge, a, b in edges:
+        outside = page.crop(a).convert('L').point(dark)
+        inside = page.crop(b).convert('L').point(dark)
+        if ImageChops.multiply(outside, inside).tobytes().count(255) >= 2:
+            warnings.append({'code': 'possible_cut_ink', 'edge': edge,
+                             'guidance': f'Ink crosses the {edge} crop edge on the source page. Check the full expression and extend that side with padding_norm if needed.'})
+    return warnings
+
+
 def render_figure(record,fp,region,options):
     """Render a visible-page region from its source, preserving exact geometry."""
     validate_presentation({'screenshot':options})
@@ -66,6 +124,7 @@ def render_figure(record,fp,region,options):
         w,h=im.size
         pixel_box=[max(0,math.floor(effective[0]*w)),max(0,math.floor(effective[1]*h)),
                    min(w,math.ceil(effective[2]*w)),min(h,math.ceil(effective[3]*h))]
+        warnings = _crop_warnings(im, pixel_box, effective)
         if options['source']=='canonical':image=im.crop(pixel_box).convert('RGB')
     info={'region_id':region['region_id'],'page_no':page_no,'bbox_norm':list(bbox),
           'effective_bbox_norm':effective,'pixel_crop':pixel_box,
@@ -93,6 +152,8 @@ def render_figure(record,fp,region,options):
     rotation=options['display_rotation']
     if rotation:image=image.rotate(-rotation,expand=True)
     info['image_size_px']=list(image.size)
+    info['evidence_warnings'] = [{**warning, 'page_no': page_no, 'region_id': region['region_id'],
+                                  'effective_bbox_norm': effective} for warning in warnings]
     return image,info
 
 
@@ -121,12 +182,73 @@ def make_images(record,fp,out,plan=None):
 def zero_explanation(f):
     return counting_text(f)
 
+
+def feedback_preamble(environment):
+    font = (environment or {}).get('latex_cjk_font')
+    if font is None:
+        return PREAMBLE
+    if not isinstance(font, str) or not re.fullmatch(r"[\w .()+,'-]+", font) or not font.strip():
+        raise ValueError('latex_cjk_font must be an installed font family name')
+    return PREAMBLE.replace('fontset=fandol', 'fontset=none') + '\n' + r'\setCJKmainfont{'+font+'}\n'
+
+
+def compile_feedback(source, environment):
+    """Use exactly the configured engine and detect glyph failures in its log."""
+    engine = environment.get('system_tools', {}).get('xelatex')
+    executable = shutil.which(engine) if isinstance(engine, str) and engine else None
+    if not executable:
+        raise ValueError(f'XeLaTeX executable unavailable: {engine!r}; set system_tools.xelatex to a working executable')
+    font = environment.get('latex_cjk_font') or 'Fandol'
+    try:
+        run = subprocess.run([executable, '-no-shell-escape', '-interaction=nonstopmode',
+                              '-halt-on-error', '-output-directory', '.', source.name],
+                             cwd=source.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError(f'XeLaTeX failed using {executable!r} with CJK font {font!r}: {exc}') from exc
+    stdout = run.stdout.decode('utf-8', errors='replace')
+    context = f'XeLaTeX {executable!r}, CJK font {font!r}'
+    log_path = source.with_suffix('.log')
+    log = log_path.read_text(encoding='utf-8', errors='replace') if log_path.is_file() else ''
+    missing = list(dict.fromkeys(match.strip() for match in (stdout + '\n' + log).splitlines()
+                                 if 'Missing character:' in match))
+    if missing:
+        raise ValueError(f'{context}: font has missing glyphs\n' + '\n'.join(missing[:8]) +
+                         '\nChoose a verified CJK font, use a supported display glyph, or edit the reviewed formula.')
+    if run.returncode:
+        raise ValueError(f'{context}: compilation failed\n' + stdout[-3500:])
+    return executable
+
+
+def probe_environment(environment, names=()):
+    """Compile and extract representative Chinese/math plus selected names."""
+    if isinstance(names, str):
+        raise ValueError('probe names must be an iterable of name strings')
+    names = tuple(names)
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError('probe names must be nonempty strings')
+    validate_new_text(names, label='names')
+    sample = '中文反馈字体检查'
+    content = [feedback_preamble(environment), r'\begin{document}', tex(sample),
+               r'\[\Pr(X\ge 0)=\frac{1}{2},\quad\sum_{k=1}^n k\]']
+    content += [tex(name) for name in names]
+    content.append(r'\end{document}')
+    with tempfile.TemporaryDirectory(prefix='grading-font-') as tmp:
+        source = Path(tmp) / 'probe.tex'
+        source.write_text('\n\n'.join(content), encoding='utf-8')
+        engine = compile_feedback(source, environment)
+        with pdf.open(source.with_suffix('.pdf')) as document:
+            extracted = '\n'.join(page.get_text() for page in document)
+    if sample not in extracted or 'Pr' not in extracted:
+        raise ValueError('XeLaTeX probe PDF could not extract the Chinese and mathematical test text')
+    missing = [str(index) for index, name in enumerate(names) if name not in extracted]
+    if missing:
+        raise ValueError('XeLaTeX probe PDF could not extract names at zero-based indices: ' + ', '.join(missing))
+    return {'xelatex': engine, 'latex_cjk_font': environment.get('latex_cjk_font'), 'names_checked': len(names)}
+
+
 def make_tex(record,config,plan,figures,finding_images,environment=None):
     unit=Decimal(config['scoring']['unit_value']);layout=[];shown=set();number=0
-    preamble=PREAMBLE.replace(r'\setlength{\parskip}{0.4em}',r'\setlength{\parskip}{0.35em}\emergencystretch=3em')
-    font=(environment or {}).get('latex_cjk_font')
-    if font:
-        preamble += '\n' + r'\setCJKmainfont{'+tex(font)+'}\n'
+    preamble=feedback_preamble(environment).replace(r'\setlength{\parskip}{0.4em}',r'\setlength{\parskip}{0.35em}\emergencystretch=3em')
     title=plan.get('feedback_title',config['assignment_id']+'作业反馈')
     draft=plan.get('phase')=='calibration'
     shown_title=title+('（校准草稿）' if draft else '')
@@ -187,22 +309,24 @@ def make_tex(record,config,plan,figures,finding_images,environment=None):
 def render(job):
     fp=Path(job['final_path']);out=Path(job['output_dir']);rec=read(fp);ov=read(job['overrides_path'])
     assert sha(fp)==job['final_record_sha256'],'grading record changed'
-    validate_wording(ov)
     report=consistency_summary([fp],job['config_path']);assert not report['issues']
     check_feedback_scope(job['scope_path'],rec)
     plan=build_plan(fp,config=job['config_path'],scope=job['scope_path'],overrides=ov)
-    plan.update(audience='student',presentation_version='student-v3')
+    plan.update(audience='student',presentation_version=PRESENTATION_VERSION)
     plan['feedback_title']=job.get('feedback_title',rec['assignment_id']+'作业反馈')
+    validate_wording(plan)
+    validate_new_text(plan['feedback_title'], label='feedback_title')
+    validate_new_text(rec['identity'], label='identity')
     _atomic_json(out/'feedback_plan.json',plan)
     figures,refs,evidence=make_images(rec,fp,out,plan)
-    env=read(job['environment_path'])
+    environment_path = Path(job['environment_path']).resolve()
+    environment_bytes = environment_path.read_bytes()
+    env = json.loads(environment_bytes.decode('utf-8-sig'))
+    environment_binding = {'path': environment_path.relative_to(ROOT.resolve()).as_posix(),
+                           'sha256': hashlib.sha256(environment_bytes).hexdigest()}
     content,layout=make_tex(rec,read(job['config_path']),plan,figures,refs,env)
     (out/'feedback.tex').write_text(content,encoding='utf-8')
-    r=subprocess.run([env['system_tools']['xelatex'],'-no-shell-escape','-interaction=nonstopmode','-halt-on-error','-output-directory','.','feedback.tex'],cwd=out,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-    if r.returncode:raise RuntimeError(r.stdout.decode('utf-8',errors='replace')[-3500:])
-    log=r.stdout.decode('utf-8',errors='replace')
-    missing=[line for line in log.splitlines() if 'Missing character:' in line]
-    if missing:raise ValueError('font has missing characters: '+'; '.join(missing[:8]))
+    compile_feedback(out/'feedback.tex', env)
     preview=out/'feedback_preview';preview.mkdir(exist_ok=True)
     with pdf.open(out/'feedback.pdf') as doc:
         count=len(doc);text=''.join(page.get_text() for page in doc)
@@ -213,16 +337,19 @@ def render(job):
                 old.unlink()
         for page in doc:
             if any(link.get('uri') or link.get('file') for link in page.get_links()):raise ValueError('external link in student PDF')
-    if re.search(r'评分依据|教师|裁定|复核|初判|原文件|按记录|改进建议|本项为建议',text):raise ValueError('internal wording remains in PDF')
+    if DRAFT.search(text) or INTERNAL.search(text):raise ValueError('internal wording remains in PDF')
     if plan['phase']=='calibration' and '校准草稿' not in text:raise ValueError('calibration draft marker missing')
     for fid in plan['findings']:
         if fid in text:raise ValueError('internal finding ID leaked to PDF')
     for f in layout:
         if f['kind']!='missing_question' and not f['figure_labels']:raise ValueError('error screenshot absent')
-    _atomic_json(out/'feedback_layout.json',{'presentation_version':'student-v3','findings':layout,'figures':evidence})
+    _atomic_json(out/'feedback_layout.json',{'presentation_version':PRESENTATION_VERSION,
+                'render_environment':environment_binding,'findings':layout,'figures':evidence})
     result={'number':job['number'],'sid':job['submission_id'],'name':job['name'],'page_count':count,
             'pdf_sha256':sha(out/'feedback.pdf'),'final_sha256':sha(fp),'plan_sha256':sha(out/'feedback_plan.json'),
-            'figure_count':len(figures),'finding_count':len(layout),'score':rec['release']['score'],'qa_state':'visual_review_required'}
+            'figure_count':len(figures),'finding_count':len(layout),'score':rec['release']['score'],
+            'warnings':[warning for figure in evidence for warning in figure['evidence_warnings']],
+            'qa_state':'visual_review_required'}
     _atomic_json(out/'render_result.json',result);return result
 
 def render_bound(final_path,target,config,environment,plan,scope):

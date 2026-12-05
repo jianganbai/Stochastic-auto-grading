@@ -166,6 +166,53 @@ class ReportingTransactionTest(unittest.TestCase):
             reporting.commit_export(self.run, tables, bindings)
         self.assertEqual(self.exported_bytes(), before)
 
+    def test_policy_drafts_do_not_change_export_or_the_confirmed_scores(self):
+        baseline, tables, bindings = self.commit()
+        draft = self.run / 'policy_cases/draft-area/resolution.draft.json'
+        draft.parent.mkdir(parents=True)
+        draft.write_text('{unfinished synthetic draft', encoding='utf-8')
+        self.assertEqual(reporting.commit_export(self.run, tables, bindings), baseline)
+        self.assertEqual(reporting.capture_decision_inputs(self.run)[2]['bindings'], {})
+        self.assertEqual(runfiles.scan(self.run)['counts'], {'ready': 2})
+        self.assertEqual(self.build(), (tables, bindings))
+
+    def test_new_scoped_policy_invalidates_a_stale_ready_report(self):
+        initial_report = runfiles.scan(self.run)
+        snapshot = reporting.capture_decision_inputs(self.run)
+        first, second = self.h.folders
+        job = common.read(first / 'job.json')
+        stewardship.open_policy_case(self.run, {
+            'case_id': 'synthetic-scoped', 'author_id': 'synthetic-controller', 'question_ids': ['2'],
+            'affected_submission_ids': [job['submission_id']], 'context': 'Synthetic unresolved scoring boundary',
+            'question': 'Does the synthetic omission change units?', 'options': ['One unit', 'Zero units'],
+            'evidence_paths': [common.rel(first / 'pages/page-0001.png')]})
+        assignment = common.read(self.run / 'snapshot/assignment.json')
+        with self.assertRaisesRegex(ValueError, 'decision input collection changed'):
+            reporting.build_export_details(self.run, initial_report, assignment, decision_snapshot=snapshot)
+        with self.assertRaisesRegex(ValueError, 'pending policy case'):
+            reporting.build_export_details(self.run, initial_report, assignment)
+        status = runfiles.scan(self.run)
+        self.assertEqual({row['submission_id']: row['state'] for row in status['submissions']},
+                         {first.name: 'needs_human', second.name: 'ready'})
+        self.assertEqual(reporting.build_export_details(self.run, status, assignment)['confirmed_submissions'], 1)
+
+    def test_orphan_formal_resolution_blocks_export(self):
+        path = self.run / 'policy_cases/unregistered/resolutions/unbound.json'
+        common.write_json(path, {'synthetic': 'unregistered formal resolution'})
+        with self.assertRaisesRegex(ValueError, 'orphan|unregistered|registration'):
+            runfiles.scan(self.run)
+        with self.assertRaisesRegex(ValueError, 'orphan|unregistered|registration'):
+            reporting.capture_decision_inputs(self.run)
+
+    def test_orphan_supplemental_is_rejected_only_for_its_subject(self):
+        first, second = self.h.folders
+        common.write_json(first / 'reviews/not-a-review.supplemental.json', {'synthetic': 'orphan'})
+        report = runfiles.scan(self.run)
+        states = {row['submission_id']: row for row in report['submissions']}
+        self.assertEqual(states[first.name]['state'], 'missing_invalid_or_stale')
+        self.assertIn('orphan review stage sidecar', states[first.name]['error'])
+        self.assertEqual(states[second.name]['state'], 'ready')
+
     def test_runtime_bindings_use_exact_archive_not_newly_edited_logical_source(self):
         report = runfiles.scan(self.run)
         source = self.h.root / '判卷工具/student_feedback.py'

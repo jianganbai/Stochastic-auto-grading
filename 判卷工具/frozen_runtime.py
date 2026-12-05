@@ -159,11 +159,15 @@ def run_argument(argv):
 
 def ensure_supported_decisions(run):
     """A legacy interpreter must not silently ignore a newer decision format."""
+    from decision_inputs import modern_subject_members, policy_members
+
     code = json.loads((run / 'snapshot_manifest.json').read_text(encoding='utf-8'))['code_hashes']
-    new_inputs = any((run / 'policy_cases').rglob('*.json')) or any((run / 'submissions').glob('*/lifecycle/**/*.json'))
-    new_inputs = new_inputs or any((run / 'submissions').glob('*/reviews/*.supplemental.json'))
+    new_inputs = policy_members(run) or any(modern_subject_members(folder) for folder in (run / 'submissions').glob('*'))
     if new_inputs and not {'判卷工具/lifecycle.py', '判卷工具/stewardship.py'} <= set(code):
         raise ValueError('legacy runtime cannot interpret new decision sidecars; preserve them and use an explicit new-protocol run')
+    if any((run / 'snapshot' / name).exists() for name in ('inherited-general-policy.json', 'supplement.json')):
+        if '判卷工具/supplements.py' not in code:
+            raise ValueError('legacy runtime cannot interpret a supplement snapshot')
 
 
 def maybe_dispatch(argv):
@@ -179,6 +183,10 @@ def maybe_dispatch(argv):
     archive = select_archive(run)
     if archive is None:
         return None
+    code = json.loads((run / 'snapshot_manifest.json').read_text(encoding='utf-8'))['code_hashes']
+    if argv and '判卷工具/supplements.py' not in code:
+        if argv[0] in {'freeze-evidence', 'probe-feedback', 'merge-supplement'} or (argv[0] == 'render' and '--environment' in argv):
+            raise ValueError('this operation requires a run initialized with the new protocol')
     print('Using exact archived runtime: ' + archive.stem, file=sys.stderr)
     return subprocess.run([sys.executable, '-B', '-X', 'utf8', str(Path(__file__).resolve()),
                            '--execute', str(archive), '--', *argv], cwd=ROOT).returncode
@@ -225,6 +233,11 @@ def execute_archive(archive, argv):
         content = {name: stored.read(name) for name in stored.namelist()}
     loader = ArchiveLoader(content)
     sys.meta_path.insert(0, loader)
+    # Protocol detection runs against the checkout before the archive loader is installed.
+    # Reload its imports from the selected runtime when that runtime provides them.
+    for module_name in ('common', 'decision_inputs'):
+        if '判卷工具/' + module_name + '.py' in content:
+            sys.modules.pop(module_name, None)
     # The archived verifier checks the bytes that this loader actually executes.
     import common
     original_verify = common.verify_binding

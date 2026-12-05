@@ -7,11 +7,12 @@ Legacy inspection executes the run's exact archived check/QA implementations.
 from collections import Counter
 from decimal import Decimal
 import json
-from pathlib import Path
 import subprocess
 import sys
 
-from common import ROOT, resolve, rel, read, sha, verify_binding
+from common import ROOT, resolve, rel, read, sha, binding, verify_binding
+from decision_inputs import (capture_policy, merge_bindings, modern_subject_members, policy_members,
+                             read_bound, run_members, subject_decision_members, subject_policy_bindings)
 from frozen_runtime import query, select_archive, verify_for_run
 
 
@@ -41,48 +42,8 @@ def native_qa(run, folder, *, archived=False, session=None):
     return json.loads(result.stdout)
 
 
-def _topology(run):
-    patterns = ('submissions/*/reviews/*.review.json', 'submissions/*/reviews/*.supplemental.json',
-                'submissions/*/lifecycle/**/*.json', 'policy_cases/**/*.json',
-                'submissions/*/teacher_rulings*.json')
-    return tuple(sorted({p.relative_to(run).as_posix() for pattern in patterns
-                         for p in run.glob(pattern) if p.is_file()}))
-
-
-def _decision_files(run):
-    from aggregation import decision_files
-    return decision_files(run)
-
-
 def _policy_report(run, archived):
-    if not list((run / 'policy_cases').rglob('*.json')):
-        return {'pending': [], 'patterns': [], 'bindings': {}}
-    if archived:
-        return query(run, 'policy-status')
-    from stewardship import policy_state
-    state = policy_state(run)
-    return {'pending': state['pending'], 'patterns': state['patterns'],
-            'bindings': {rel(p): sha(p) for p in state['dependencies']}}
-
-
-def _relevant_decisions(run, sid, policies):
-    folder, policy_root = run / 'submissions' / sid, run / 'policy_cases'
-    known_ids = {c['case_id'] for c in policies['pending'] + policies['patterns']}
-    relevant_ids = {c['case_id'] for c in policies['pending'] + policies['patterns']
-                    if sid in c['affected_submission_ids'] or c.get('scope_kind') == 'general'}
-    selected = []
-    for path in _decision_files(run):
-        if path.is_relative_to(folder):
-            selected.append(path)
-        elif path.is_relative_to(policy_root):
-            parts = path.relative_to(policy_root).parts
-            case_id = path.stem if parts[0] == 'catalog' else parts[0]
-            # Unknown policy files are not allowed to disappear merely because
-            # they do not match a recognized case. Relevant registered cases
-            # include their complete resolution history and registration.
-            if case_id in relevant_ids or case_id not in known_ids:
-                selected.append(path)
-    return selected
+    return capture_policy(run, archived=archived)
 
 
 def _error(exc):
@@ -90,14 +51,12 @@ def _error(exc):
 
 
 def _capture(proof, paths):
-    for path in paths:
-        path = resolve(path)
-        proof[rel(path)] = sha(path)
+    merge_bindings(proof, binding(paths))
 
 
 def _run_evidence(run, items, proof):
     physical = verify_for_run(run, items, root=ROOT)
-    proof.update(physical)
+    merge_bindings(proof, physical)
     return physical
 
 
@@ -131,13 +90,13 @@ def _release_context(run, assignment, scope, proof):
         result['candidates'] = _release_candidates(parent, run)
         return result
     try:
-        pointer = read(pointer_path)
+        pointer, pointer_digest = read_bound(pointer_path)
         directory = resolve(pointer['directory'])
         if directory.parent != parent.resolve() or pointer.get('phase') != phase:
             raise ValueError('current release pointer leaves its run/phase directory')
         path = directory / 'release.json'
-        data = read(path)
-        if sha(path) != pointer['release_sha256'] or data.get('state') != 'local_delivery_checked':
+        data, path_digest = read_bound(path)
+        if path_digest != pointer['release_sha256'] or data.get('state') != 'local_delivery_checked':
             raise ValueError('current release manifest/hash is invalid')
         plan = data['plan']
         if plan.get('run') != rel(run) or plan.get('phase') != phase:
@@ -150,7 +109,7 @@ def _release_context(run, assignment, scope, proof):
             raise ValueError('native release has duplicate submissions')
         result.update(students={s['submission_id']: s for s in students},
                       bindings=plan['bindings'], directory=directory)
-        _capture(proof, [pointer_path, path])
+        merge_bindings(proof, {rel(pointer_path): pointer_digest, rel(path): path_digest})
     except (ValueError, OSError, KeyError, TypeError) as exc:
         result['error'] = _error(exc)
     return result
@@ -198,31 +157,35 @@ def _inspect_subject(run, state, archived, session, released, policies, proof):
                        '从当前有效final生成反馈和全部预览，随后实际逐页验看。',
                        [['render', '--run', rel(run), '--ids', state['submission_id'], '--refresh']])
     final_path, plan_path = folder / 'final.json', folder / 'feedback_plan.json'
-    final, plan = read(final_path), read(plan_path)
-    if plan.get('final_record_sha256') != sha(final_path):
+    final, final_digest = read_bound(final_path)
+    plan, plan_digest = read_bound(plan_path)
+    if plan.get('final_record_sha256') != final_digest:
         return _output('stale', 'render', 'Feedback plan is bound to an older final.',
                        '保留旧输出，按当前final刷新反馈计划和PDF，再重新验看。',
                        [['render', '--run', rel(run), '--ids', state['submission_id'], '--refresh']])
-    ledger = read(folder / 'final_dependencies.json')
-    if ledger.get('final_sha256') != sha(final_path):
+    ledger_path = folder / 'final_dependencies.json'
+    ledger, ledger_digest = read_bound(ledger_path)
+    if ledger.get('final_sha256') != final_digest:
         return _output('stale', 'mathematics', 'Final dependency ledger does not match final bytes.',
                        '先恢复或重算final及依赖，不签署旧反馈。', [['check', '--run', rel(run)]])
-    decisions = _relevant_decisions(run, state['submission_id'], policies)
-    if any(ledger['bindings'].get(rel(p)) != sha(p) for p in decisions):
+    decisions = subject_policy_bindings(run, state['submission_id'], policies)
+    merge_bindings(decisions, {rel(p): proof[rel(p)] for p in subject_decision_members(folder)})
+    if any(ledger['bindings'].get(p) != digest for p, digest in decisions.items()):
         return _output('stale', 'mathematics', 'An applicable decision sidecar is not covered by current final dependencies.',
                        '核对新增案件、追加事件或补充复核，按合法流程重算final，不忽略决策文件。',
                        [['check', '--run', rel(run)]])
     _run_evidence(run, ledger['bindings'], proof)
-    _capture(proof, [final_path, folder / 'final_dependencies.json', plan_path, folder / 'feedback_layout.json'])
+    merge_bindings(proof, {rel(final_path): final_digest, rel(ledger_path): ledger_digest, rel(plan_path): plan_digest})
+    _capture(proof, [folder / 'feedback_layout.json'])
     qa_path = folder / 'qa.json'
-    stored = read(qa_path) if qa_path.is_file() else None
+    stored, stored_digest = read_bound(qa_path) if qa_path.is_file() else (None, None)
     if stored is not None:
         try:
             _run_evidence(run, stored['bindings'], proof)
         except (ValueError, OSError, KeyError, TypeError) as exc:
             return _output('stale', 'qa', 'Stored QA dependencies are stale: ' + _error(exc),
                            '先运行只读QA检查；修复受影响输出后实际逐页验看并重新签署。', [_qa_command(folder)])
-        _capture(proof, [qa_path])
+        merge_bindings(proof, {rel(qa_path): stored_digest})
     try:
         current = native_qa(run, folder, archived=archived, session=session)
     except FileNotFoundError as exc:
@@ -270,11 +233,11 @@ def _inspect_subject(run, state, archived, session, released, policies, proof):
         return _output('stale', 'release', 'Released PDF/score differs from the current final and feedback.',
                        '按当前有效反馈重新发布；原交付版本保留。', [['release', '--run', rel(run)]])
     bound = released['bindings']
-    if (bound.get(rel(qa_path)) != sha(qa_path) or any(bound.get(p) != digest for p, digest in stored['bindings'].items())
-            or any(bound.get(rel(p)) != sha(p) for p in decisions)):
+    if (bound.get(rel(qa_path)) != stored_digest or any(bound.get(p) != digest for p, digest in stored['bindings'].items())
+            or any(bound.get(p) != digest for p, digest in decisions.items())):
         return _output('stale', 'release', 'Native release does not bind every current QA dependency.',
                        '对当前QA版本重新进行发布预检并建立新本地交付。', [['release', '--run', rel(run)]])
-    _capture(proof, [copy])
+    merge_bindings(proof, {rel(copy): native['sha256']})
     return _output('delivered', 'complete', 'Current final, rendered output, signed QA and native release all agree.',
                    '无需重做本份；有新输入或裁定时沿依赖链重新核验。', released_pdf=rel(copy))
 
@@ -286,24 +249,29 @@ def inspect_run(run_path):
               'mathematics': None, 'output_counts': {}, 'global_errors': [], 'submissions': []}
     proof, session = {}, None
     try:
-        topology = _topology(run)
+        topology = run_members(run)
+        _capture(proof, topology)
+        manifest_path = run / 'snapshot_manifest.json'
+        manifest, manifest_digest = read_bound(manifest_path)
+        merge_bindings(proof, {rel(manifest_path): manifest_digest})
         archive = select_archive(run, root=ROOT)
         archived = archive is not None
         result['runtime'] = 'archived' if archived else 'current'
-        manifest = read(run / 'snapshot_manifest.json')
-        new_inputs = _decision_files(run)
+        new_inputs = policy_members(run) or any(modern_subject_members(folder) for folder in (run / 'submissions').glob('*'))
         if new_inputs and not {'判卷工具/lifecycle.py', '判卷工具/stewardship.py'} <= set(manifest['code_hashes']):
             raise ValueError('legacy runtime cannot interpret new decision sidecars; use an explicit new-protocol run')
+        assignment_path, scope_path = run / 'snapshot/assignment.json', run / 'run_scope.json'
+        assignment, assignment_digest = read_bound(assignment_path)
+        scope, scope_digest = read_bound(scope_path)
+        merge_bindings(proof, {rel(assignment_path): assignment_digest, rel(scope_path): scope_digest})
+        if archive is not None:
+            _capture(proof, [archive, archive.with_suffix('.json')])
+        policies = _policy_report(run, archived)
+        _run_evidence(run, policies['bindings'], proof)
         mathematical = _mathematics(run, archived)
         result['mathematics'] = mathematical
         if not isinstance(mathematical.get('submissions'), list):
             raise ValueError('native check returned no per-submission states')
-        assignment, scope = read(run / 'snapshot/assignment.json'), read(run / 'run_scope.json')
-        policies = _policy_report(run, archived)
-        _run_evidence(run, policies['bindings'], proof)
-        _capture(proof, [run / 'snapshot_manifest.json', run / 'snapshot/assignment.json', run / 'run_scope.json'])
-        if archive is not None:
-            _capture(proof, [archive, archive.with_suffix('.json')])
         if not archived and any(s['state'] in {'ready', 'final'} for s in mathematical['submissions']):
             session = _new_session(run)
         released = _release_context(run, assignment, scope, proof)
@@ -328,7 +296,7 @@ def inspect_run(run_path):
         if session is not None:
             session.verify()
         verify_binding(proof)
-        if _topology(run) != topology:
+        if run_members(run) != topology:
             raise ValueError('decision/policy membership changed during recovery inspection')
     except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
         result['state'] = 'global_error'

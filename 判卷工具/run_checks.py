@@ -64,7 +64,7 @@ def main():
     report = {'scope': 'static/package checks and synthetic contract/workflow regressions only',
               'assignment_trials_executed': False, 'student_data_used': False,
               'synthetic_workflow_scope': {
-                  'included': 'initialization, preparation, stage acceptance, sampling, finalization, export and interruption recovery',
+                  'included': 'initialization, evidence snapshots, stage acceptance, sampling, finalization, export, feedback QA, supplementary delivery and interruption recovery',
                   'publication_visual_prerequisites': 'simulated in transaction tests; no real visual QA attestation',
                   'mathematical_accuracy_certified': False},
               'static': static, 'tests_run': result.testsRun, 'failures': len(result.failures),

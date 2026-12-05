@@ -119,6 +119,19 @@ class WorkflowTest(unittest.TestCase):
         for folder in self.folders:
             runfiles.accept_review(*self.review_drafts(folder))
 
+    def test_bad_encoding_in_review_audit_does_not_create_acceptance_intent(self):
+        self.accept_all()
+        folder = self.folders[0]
+        args = self.review_drafts(folder)
+        audit_path = folder / 'review-B.audit.draft.json'
+        audit = common.read(audit_path)
+        audit['requirement_checks'][0]['reason'] = '合成说明已损坏�'
+        common.write_json(audit_path, audit)
+        with self.assertRaisesRegex(ValueError, r'review_audit\.requirement_checks\[0\]\.reason: encoding damage'):
+            runfiles.accept_review(*args)
+        self.assertFalse((folder / 'reviews/review-B.review.intent.json').exists())
+        self.assertFalse((folder / 'reviews/review-B.review.json').exists())
+
     def closed_run(self):
         self.accept_all()
         runfiles.select_clean(self.run)

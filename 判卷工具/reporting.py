@@ -9,7 +9,10 @@ import json
 import os
 import common
 
-from common import read, sha, rel, resolve, write_json, write_bytes, verify_binding
+from common import binding, read, sha, rel, resolve, write_json, write_bytes, verify_binding
+from decision_inputs import (capture_policy, lifecycle_members, merge_bindings, policy_members,
+                             read_bound, require_covered, review_members, run_members,
+                             subject_decision_members, subject_policy_bindings)
 
 
 DETAIL_FIELDS = ['submission_id', 'student_id', 'name', 'question_id', 'finding_id', 'root_cause_id',
@@ -93,11 +96,11 @@ def _collection_paths(directory, kind):
                  'final_dependencies.json', 'feedback_plan.json'}
         paths = [directory / name for name in names if (directory / name).is_file()]
     elif kind == 'reviews':
-        suffixes = ('.review.json', '.review.audit.json', '.review.commit.json', '.review.intent.json',
-                    '.notes.json', '.notes.receipt.json', '.supplemental.json')
-        paths = [p for p in directory.glob('*.json') if p.name.endswith(suffixes)]
-    elif kind in {'lifecycle', 'policy_cases'}:
-        paths = [p for p in directory.rglob('*.json') if p.is_file()]
+        paths = review_members(directory.parent)
+    elif kind == 'lifecycle':
+        paths = lifecycle_members(directory.parent)
+    elif kind == 'policy_cases':
+        paths = policy_members(directory.parent)
     elif kind == 'run':
         names = {'run_scope.json', 'manifest.jsonl', 'snapshot_manifest.json', 'clean_review_selection.json'}
         paths = [directory / name for name in names if (directory / name).is_file()]
@@ -112,23 +115,42 @@ def _collection_paths(directory, kind):
     return sorted(rel(p) for p in paths)
 
 
-def _capture_inputs(run, report):
+def capture_decision_inputs(run):
+    """Capture formal decisions before producing the mathematical report."""
+    run = resolve(run)
+    from frozen_runtime import select_archive
+    members = run_members(run)
+    files = binding(members)
+    archived = bool(policy_members(run)) and select_archive(run, root=common.ROOT) is not None
+    policy = capture_policy(run, archived=archived)
+    merge_bindings(files, policy['bindings'])
+    verify_binding(files)
+    if run_members(run) != members:
+        raise ValueError('decision input collection changed before export')
+    return members, files, policy
+
+
+def _capture_inputs(run, report, decision_snapshot):
     files, collections = {}, []
     def add(path):
         path = resolve(path)
         if path.is_file():
-            files[rel(path)] = sha(path)
+            merge_bindings(files, {rel(path): sha(path)})
     def collect(directory, kind):
         paths = _collection_paths(directory, kind)
         collections.append({'directory': rel(directory), 'kind': kind, 'paths': paths})
         for path in paths:
             add(path)
+    members, decision_bindings, policy = decision_snapshot
+    if run_members(run) != members:
+        raise ValueError('decision input collection changed before export')
+    merge_bindings(files, decision_bindings)
     collect(run, 'run')
     manifest = read(run / 'snapshot_manifest.json')
     for path in manifest.get('frozen_files', {}):
         add(path)
     from frozen_runtime import verify_for_run
-    files.update(verify_for_run(run, manifest.get('code_hashes', {}), root=common.ROOT))
+    merge_bindings(files, verify_for_run(run, manifest.get('code_hashes', {}), root=common.ROOT))
     collect(run / 'policy_cases', 'policy_cases')
     for state in report['submissions']:
         folder = run / 'submissions' / state['submission_id']
@@ -139,10 +161,19 @@ def _capture_inputs(run, report):
         collect(source.parent, 'file:' + source.name)
         ledger = folder / 'final_dependencies.json'
         if state['state'] in {'ready', 'final'}:
-            dependencies = read(ledger)['bindings']
-            verify_binding(dependencies)
-            for path in dependencies:
-                add(path)
+            final_path = folder / 'final.json'
+            final, final_digest = read_bound(final_path, files[rel(final_path)])
+            data, _ = read_bound(ledger, files[rel(ledger)])
+            if data['final_sha256'] != final_digest:
+                raise ValueError('final dependency ledger does not match final bytes')
+            dependencies = data['bindings']
+            if any(state['submission_id'] in case['affected_submission_ids'] for case in policy['pending']):
+                raise ValueError('report confirms a submission with a pending policy case')
+            decisions = subject_policy_bindings(run, state['submission_id'], policy)
+            merge_bindings(decisions, {rel(p): decision_bindings[rel(p)] for p in subject_decision_members(folder)})
+            require_covered(dependencies, decisions)
+            merge_bindings(files, verify_for_run(run, dependencies, root=common.ROOT))
+            merge_bindings(files, {rel(resolve(final['source']['path'])): final['source']['sha256']})
     return {'files': files, 'collections': collections}
 
 
@@ -157,7 +188,7 @@ def _verify_inputs(bindings):
             raise ValueError('export input collection changed: ' + collection['directory'])
 
 
-def build_export_details(run_path, report, assignment):
+def build_export_details(run_path, report, assignment, *, decision_snapshot=None):
     """Build detail/statistics data and bindings, without writing any CSV.
 
     A stale existing display plan is an error. Missing plans explicitly use the
@@ -167,12 +198,15 @@ def build_export_details(run_path, report, assignment):
     run = resolve(run_path)
     if assignment != read(run / 'snapshot/assignment.json'):
         raise ValueError('report assignment differs from this run snapshot')
-    inputs = _capture_inputs(run, report)
+    if decision_snapshot is None:
+        decision_snapshot = capture_decision_inputs(run)
+    inputs = _capture_inputs(run, report, decision_snapshot)
     items = []
     for state in report['submissions']:
         if state['state'] in {'ready', 'final'}:
             folder = run / 'submissions' / state['submission_id']
-            final = read(folder / 'final.json')
+            path = folder / 'final.json'
+            final, _ = read_bound(path, inputs['files'][rel(path)])
             if final['submission_id'] != state['submission_id'] or final['release']['score'] != state.get('score'):
                 raise ValueError('report state/final changed before export construction')
             items.append((final, display_plan(folder)))

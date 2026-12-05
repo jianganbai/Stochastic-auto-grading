@@ -154,7 +154,7 @@ class RuntimeUpgradeTest(unittest.TestCase):
         manifest['code_hashes'].pop('判卷工具/lifecycle.py')
         manifest['code_hashes'].pop('判卷工具/stewardship.py')
         common.write_json(manifest_path, manifest)
-        common.write_json(self.folders[0] / 'lifecycle/events/new-decision.json', {'synthetic': True})
+        common.write_json(self.folders[0] / 'lifecycle/events/new-decision.event.json', {'synthetic': True})
         for action in ('check', 'finalize', 'release'):
             with self.subTest(action=action), self.assertRaisesRegex(ValueError, 'cannot interpret new decision'):
                 frozen_runtime.maybe_dispatch([action, '--run', str(self.run)])

@@ -14,11 +14,11 @@ import argparse
 import hashlib
 import json
 import re
-import subprocess
 import unicodedata
 
 import pymupdf as pdf
 from records import canonical_sha256
+from text_integrity import validate_new_text
 
 ROOT = Path(__file__).resolve().parent.parent
 VISIBLE_STATES = {'confirmed', 'not_required'}
@@ -57,6 +57,11 @@ SYMBOLS = {
     'ℓ': r'\ell', '∣': r'\mid', '‖': r'\Vert',
     '⌊': r'\lfloor', '⌋': r'\rfloor', '⌈': r'\lceil', '⌉': r'\rceil',
     '⟨': r'\langle', '⟩': r'\rangle',
+    '∖': r'\setminus', '∗': r'\ast', '∎': r'\blacksquare',
+    '∠': r'\angle', '∥': r'\parallel', '∤': r'\nmid', '∦': r'\nparallel',
+    '⊄': r'\not\subset', '⊈': r'\nsubseteq', '⊉': r'\nsupseteq',
+    '⊕': r'\oplus', '⊗': r'\otimes', '⊙': r'\odot', '⊢': r'\vdash', '⊨': r'\vDash',
+    '↑': r'\uparrow', '↓': r'\downarrow', '↗': r'\nearrow', '↘': r'\searrow',
 }
 for _char, _base in zip('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ', '0123456789+-=()ni'):
     SYMBOLS[_char] = '{}^{' + _base + '}'
@@ -66,7 +71,8 @@ for _char, _base in zip('₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕ�
 ESC = {'\\': r'\textbackslash{}', '{': r'\{', '}': r'\}', '$': r'\$',
        '&': r'\&', '#': r'\#', '%': r'\%', '_': r'\_',
        '^': r'\textasciicircum{}', '~': r'\textasciitilde{}'}
-DRAFT = re.compile(r'拟(?:扣|不扣|计|按|认定|判定|建议|作为|作|予|给|记|取)|候选|待(?:复核|确认|裁定)|初判(?:建议|拟|结果)|暂定(?:扣|计|为)|建议(?:扣|不扣|计分)')
+DRAFT = re.compile(r'拟(?:扣|不扣|计分)|候选(?:扣分|单位|结论)|待(?:复核|确认|裁定)|'
+                   r'初判(?:建议|拟|结果)|暂定(?:扣|计分)|建议(?:扣|不扣|计分)')
 
 
 def tex(value):
@@ -74,7 +80,7 @@ def tex(value):
 
     This does not infer expression structure or reinterpret student formulas.
     """
-    value = str(value).replace('\r\n', '\n').replace('\r', '\n')
+    value = unicodedata.normalize('NFC', str(value)).replace('\r\n', '\n').replace('\r', '\n')
     return ''.join(r'\ensuremath{' + SYMBOLS[c] + '}' if c in SYMBOLS
                    else r'\newline{}' if c == '\n'
                    else ESC.get(c, c) for c in value)
@@ -139,13 +145,30 @@ def _draft_flags(plan):
     return flags
 
 
+_MATH_MARKUP = re.compile(r'\\(?:[A-Za-z]+|[()\[\]\\])|\$[^$\n]+\$|(?<=[\w)\]}])[_^](?:\{[^}]*\}|[\w+−-])')
+
+
 def _unmapped_math(value, *, allow_tex=False):
-    return sorted(({'formula-source-markup'} if not allow_tex and re.search(r'[_^{}]', str(value)) else set()) | {c for c in str(value) if c not in SYMBOLS and (
-        0x0370 <= ord(c) <= 0x03ff or 0x2200 <= ord(c) <= 0x22ff or 0x27c0 <= ord(c) <= 0x27ff
+    value = unicodedata.normalize('NFC', str(value))
+    return sorted(({'formula-source-markup'} if not allow_tex and _MATH_MARKUP.search(value) else set()) | {c for c in value if c not in SYMBOLS and (
+        (0x0370 <= ord(c) <= 0x03ff and unicodedata.category(c).startswith('L'))
+        or 0x2200 <= ord(c) <= 0x22ff or 0x27c0 <= ord(c) <= 0x27ff
         or 0x2980 <= ord(c) <= 0x2aff or 0x1d400 <= ord(c) <= 0x1d7ff
         or (ord(c) > 127 and unicodedata.category(c) == 'Sm')
         or 'SUBSCRIPT' in unicodedata.name(c, '') or 'SUPERSCRIPT' in unicodedata.name(c, '')
         or unicodedata.combining(c))})
+
+
+def math_diagnostics(value, *, allow_tex=False):
+    """Explain which literal source token or code point requires an edit."""
+    issues = []
+    for token in _unmapped_math(value, allow_tex=allow_tex):
+        if token == 'formula-source-markup':
+            markup = ', '.join(repr(t) for t in dict.fromkeys(_MATH_MARKUP.findall(value)))
+            issues.append('raw formula markup ' + markup)
+        else:
+            issues.append(f'unsupported math glyph {token!r} (U+{ord(token):04X} {unicodedata.name(token, "UNKNOWN")})')
+    return issues
 
 
 def _use_source_images(wording):
@@ -242,6 +265,7 @@ def validate_presentation(value, region_ids=None):
 def _apply_overrides(plan, overrides):
     if not overrides:
         return plan
+    validate_new_text(overrides, label='display_overrides')
     if set(overrides) - {'questions', 'findings', 'presentation'}:
         raise ValueError('overrides only accept questions, findings and presentation')
     if 'presentation' in overrides:
@@ -379,18 +403,46 @@ PREAMBLE = r'''\documentclass[UTF8,fontset=fandol,a4paper,11pt]{ctexart}
 '''
 
 
+_MATH_ENVS = {'aligned', 'alignedat', 'gathered', 'split', 'cases', 'matrix',
+              'pmatrix', 'bmatrix', 'Bmatrix', 'vmatrix', 'Vmatrix', 'smallmatrix', 'array'}
+_MATH_COMMAND = re.compile(r'\\([A-Za-z]+|[^\n])')
+_MATH_COMMANDS = set(r'''
+    frac dfrac tfrac binom dbinom tbinom sqrt cfrac overbrace underbrace
+    overset underset stackrel substack sum prod coprod int iint iiint oint limits nolimits
+    left right middle big Big bigg Bigg bigl Bigl biggl Biggl bigr Bigr biggr Biggr
+    lvert rvert lVert rVert vert backslash ll gg approxeq asymp doteq simeq models propto
+    sin cos tan cot arcsin arccos arctan sinh cosh tanh exp log ln lg lim limsup liminf
+    sup inf max min det dim ker gcd Pr arg operatorname text mathrm mathsf mathbf
+    mathit mathtt mathcal mathbb mathfrak boldsymbol Box triangle square diamondsuit bmod pmod pod mod
+    emptyset epsilon varepsilon phi varphi theta vartheta rho varrho sigma varsigma pi varpi
+    hat widehat check widecheck dot ddot tilde widetilde bar overline underline vec acute grave breve
+    dots ldots cdots vdots ddots dotsb dotsc dotsi dotsm dotso
+    quad qquad colon mathrel mathbin mathop mathord vphantom phantom hphantom
+    xrightarrow xleftarrow longrightarrow longleftarrow longleftrightarrow
+    Longrightarrow Longleftarrow Longleftrightarrow leadsto hookrightarrow hookleftarrow
+    preceq succeq prec succ subsetneq supsetneq setminus setsmallminus cap cup bigcap bigcup
+    circledast circledcirc circleddash neg not
+    displaystyle textstyle scriptstyle scriptscriptstyle begin end
+'''.split()) | {match for command in SYMBOLS.values() for match in _MATH_COMMAND.findall(command)}
+# Only ordinary TeX math controls plus escapes for literal punctuation.
+_MATH_CONTROL_SYMBOLS = set(r'\,;:! {}|%#_$&>')
+
+
 def _trusted_math(value):
-    """Reject file/definition commands in reviewed mathematical fragments."""
-    forbidden = re.compile(r'\\(?:input|include|includegraphics|write|openout|openin|read|usepackage|'
-                           r'documentclass|special|immediate|directlua|catcode|csname|'
-                           r'def|edef|gdef|xdef|newcommand|renewcommand)\b')
-    if forbidden.search(value) or '^^' in value or _unmapped_math(value, allow_tex=True):
-        raise ValueError('unsafe or unmapped reviewed math; use source image or safe TeX')
-    math_envs = {'aligned', 'alignedat', 'gathered', 'split', 'cases', 'matrix',
-                 'pmatrix', 'bmatrix', 'Bmatrix', 'vmatrix', 'Vmatrix', 'smallmatrix', 'array'}
-    if any(env not in math_envs for env in re.findall(r'\\(?:begin|end)\s*\{([^}]+)\}', value)):
-        raise ValueError('only reviewed mathematical environments are supported')
-    return ''.join('{' + SYMBOLS[c] + '}' if c in SYMBOLS else c for c in value)
+    """Validate one display fragment and map supported Unicode math symbols."""
+    value = unicodedata.normalize('NFC', value)
+    issues = math_diagnostics(value, allow_tex=True)
+    if '^^' in value or re.search(r'[$%#\\]', _MATH_COMMAND.sub('', value)):
+        issues.append('use formula contents without math delimiters, TeX comments, or parameter tokens')
+    for match in dict.fromkeys(_MATH_COMMAND.findall(value)):
+        if match not in _MATH_COMMANDS and match not in _MATH_CONTROL_SYMBOLS:
+            issues.append('unsupported math command \\' + match)
+    for match in re.finditer(r'\\(?:begin|end)\b(?:\s*\{([^}]+)\})?', value):
+        if match[1] not in _MATH_ENVS:
+            issues.append('unsupported math environment ' + repr(match[1]))
+    if issues:
+        raise ValueError('; '.join(issues))
+    return ''.join(SYMBOLS[c] + ' ' if c in SYMBOLS else c for c in value)
 
 
 def _resolve_image(path, final_path=None):
@@ -404,7 +456,7 @@ def _resolve_image(path, final_path=None):
     raise ValueError('source region image does not exist: ' + str(path))
 
 
-def feedback_tex(record, config, plan, *, scope=None, image_names=None):
+def feedback_tex(record, config, plan, *, scope=None, image_names=None, preamble=PREAMBLE):
     """Pure formatting helper for synthetic tests without a PDF compiler."""
     assignment = _config(config)
     phase = _phase(scope, record)
@@ -413,7 +465,7 @@ def feedback_tex(record, config, plan, *, scope=None, image_names=None):
         raise ValueError('display overrides required for draft wording: ' + ', '.join(flags))
     unit = Decimal(assignment['scoring']['unit_value'])
     title = config['assignment_id'] + '作业反馈' + ('（校准草稿）' if phase == 'calibration' else '')
-    lines = [PREAMBLE, r'\fancyhead[L]{\small ' + tex(title) + '}',
+    lines = [preamble, r'\fancyhead[L]{\small ' + tex(title) + '}',
              r'\begin{document}', r'{\Large ' + tex(title) + '}']
     if phase == 'calibration':
         lines += [r'\textcolor{red!65!black}{校准试批／草稿：供助教核对，不是正式发布成绩}']
@@ -526,16 +578,12 @@ def build_feedback(record, target, config, environment, plan=None, *, scope=None
             with Image.open(source) as image:
                 image.convert('RGB').save(target.parent / name)
             image_names.setdefault(fid, []).append(name)
-    target.with_suffix('.tex').write_text(
-        feedback_tex(data, config, plan, scope=scope, image_names=image_names), encoding='utf-8')
     environment = _read(environment)[0] if isinstance(environment, (str, Path)) else environment
-    compiled = subprocess.run([
-        environment['system_tools']['xelatex'], '-no-shell-escape',
-        '-interaction=nonstopmode', '-halt-on-error', '-output-directory', '.',
-        target.with_suffix('.tex').name], cwd=target.parent,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if compiled.returncode:
-        raise RuntimeError(compiled.stdout.decode('utf-8', errors='replace')[-5000:])
+    from student_feedback import compile_feedback, feedback_preamble
+    source_tex = target.with_suffix('.tex')
+    source_tex.write_text(feedback_tex(data, config, plan, scope=scope, image_names=image_names,
+                                      preamble=feedback_preamble(environment)), encoding='utf-8')
+    compile_feedback(source_tex, environment)
     with pdf.open(target) as document:
         preview = target.parent / 'feedback_preview'
         preview.mkdir(exist_ok=True)

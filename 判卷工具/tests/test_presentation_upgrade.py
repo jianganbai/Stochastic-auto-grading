@@ -12,11 +12,62 @@ from PIL import Image, ImageStat
 import common
 import feedback
 import publication
+import stewardship
 import student_feedback
 import runfiles
+from text_integrity import validate_new_text
 
 
 class PresentationUnitTest(unittest.TestCase):
+    def test_new_text_reports_the_damaged_field_without_rewriting(self):
+        value = {'questions': [{'method': '概率等于???，因此结论成立。',
+                                'impact': '该式含\ufffd。'}],
+                 'other': {'a-b': 'cafÃ©'}}
+        original = deepcopy(value)
+        with self.assertRaises(ValueError) as caught:
+            validate_new_text(value, label='initial')
+        message = str(caught.exception)
+        self.assertIn('initial.questions[0].method: possible shell-encoding loss', message)
+        self.assertIn('initial.questions[0].impact: encoding damage (U+FFFD', message)
+        self.assertIn('initial.other["a-b"]: probable misdecoded UTF-8', message)
+        self.assertEqual(value, original)
+        validate_new_text({'method': '问号？集合 {0, 1}？Yes? “对吗???”\n普通文字……\t完成。'})
+
+    def test_feedback_wording_preserves_math_symbols_and_formal_prose(self):
+        plan = {'questions': {'A': {'method': '核对候选状态 {0, 1}，利用 λ≥0 和 A∖B。'}},
+                'findings': {'f1': {'description': '两种状态均有可能。', 'impact': '影响后续计算。',
+                                   'correction': '因此概率为 ℙ。',
+                                   'correct_math': r'\Pr(X_1≥0)=\frac{1}{2}',
+                                   'original_fields': {'description': '按case003归类'}}}}
+        student_feedback.validate_wording(plan)
+        self.assertIn(r'\ensuremath{\ge}', feedback.tex(plan['questions']['A']['method']))
+        plan['findings']['f1']['impact'] = '待独立复核。'
+        plan['findings']['f1']['description'] = '按case003同根一次。'
+        plan['findings']['f1']['correction'] = r'应当写成 𝒳_1 和 \frac{1}{2}。'
+        plan['findings']['f1']['correct_math'] = r'\href{x}{y}'
+        with self.assertRaises(ValueError) as caught:
+            student_feedback.validate_wording(plan)
+        message = str(caught.exception)
+        for token in ('findings.f1.description', 'case003', 'findings.f1.impact',
+                      'findings.f1.correction', 'U+1D4B3', '_1', 'correct_math',
+                      r'unsupported math command \href'):
+            self.assertIn(token, message)
+
+    def test_chosen_engine_and_font_appear_in_glyph_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'probe.tex'
+            environment = {'system_tools': {'xelatex': 'chosen-xelatex'}, 'latex_cjk_font': 'Chosen CJK'}
+            stdout = 'Missing character: There is no 𠮷 (U+20BB7) in font Chosen CJK!'.encode()
+            with patch.object(student_feedback.shutil, 'which', return_value='chosen-xelatex'), \
+                    patch.object(student_feedback.subprocess, 'run',
+                                 return_value=SimpleNamespace(stdout=stdout, returncode=0)) as run:
+                with self.assertRaisesRegex(ValueError, 'U\\+20BB7'):
+                    student_feedback.compile_feedback(path, environment)
+                self.assertEqual(run.call_args.args[0][0], 'chosen-xelatex')
+            self.assertIn(r'\setCJKmainfont{Chosen CJK}', student_feedback.feedback_preamble(environment))
+            with self.assertRaisesRegex(ValueError, 'executable unavailable'):
+                student_feedback.probe_environment({'system_tools': {'xelatex': 'missing-for-synthetic-test'}}, ['合成'])
+
     def test_zero_same_root_does_not_imply_another_positive_deduction(self):
         finding={'kind':'minor_note','proposed_units':0,'applied_units':0,
                  'applied_reason':'same root cause; maximum counted once'}
@@ -93,6 +144,25 @@ class PresentationUnitTest(unittest.TestCase):
             self.assertLess(canonical.width,200)
             self.assertEqual(info['source_pdf_sha256'],record['source']['sha256'])
             self.assertEqual(info['clip_coordinate_system'],'rotated-visible-page')
+
+    def test_narrow_cut_crop_warning_does_not_change_legal_geometry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            _, folder, record, region = self.make_source(root)
+            region['bbox_norm'] = [.4, .15, .55, .25]
+            settings = {'source': 'canonical', 'padding_norm': [0, 0, 0, 0],
+                        'minimum_width_px': 1400, 'display_rotation': 90}
+            plan = {'presentation': {'regions': {'r1': settings}}}
+            with patch.object(student_feedback, 'ROOT', root):
+                image, info = student_feedback.render_figure(record, folder / 'final.json', region,
+                                                            student_feedback.screenshot_options(plan, 'r1'))
+            warnings = info['evidence_warnings']
+            self.assertIn('narrow_crop', {item['code'] for item in warnings})
+            self.assertIn('right', {item.get('edge') for item in warnings})
+            self.assertTrue(all(item['region_id'] == 'r1' and item['page_no'] == 1 for item in warnings))
+            self.assertEqual(info['effective_bbox_norm'], region['bbox_norm'])
+            x0, y0, x1, y1 = info['pixel_crop']
+            self.assertEqual(image.size, (y1-y0, x1-x0))
 
     def test_rotated_nonzero_cropbox_uses_visible_page_coordinates(self):
         for rotation in (0,90,180,270):
@@ -201,6 +271,45 @@ class PresentationUnitTest(unittest.TestCase):
                 issues=publication.inspect_output(folder)['issues']
                 self.assertIn('figure source geometry differs from rendering',issues)
 
+    def test_qa_old_layout_has_advisories_without_new_geometry_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folder, record = self.output_fixture(root)
+            layout = common.read(folder / 'feedback_layout.json')
+            layout['figures'][0].pop('evidence_warnings')
+            common.write_json(folder / 'feedback_layout.json', layout)
+            with patch.object(common, 'ROOT', root), patch.object(publication, 'ROOT', root), \
+                    patch.object(student_feedback, 'ROOT', root), \
+                    patch.object(publication, 'validate_current_final',
+                                 return_value=(record, SimpleNamespace(phase='production'))):
+                result = publication.inspect_output(folder)
+            self.assertEqual(result['issues'], [])
+            self.assertTrue(any(item['figure'] == '图2-1' for item in result['warnings']))
+
+    def test_qa_requires_and_binds_the_actual_profile_for_new_layouts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folder, record = self.output_fixture(root)
+            layout_path = folder / 'feedback_layout.json'
+            layout = common.read(layout_path)
+            layout['presentation_version'] = student_feedback.PRESENTATION_VERSION
+            profile = root / 'selected-profile.json'
+            common.write_json(profile, {'latex_cjk_font': 'Synthetic CJK'})
+            with patch.object(common, 'ROOT', root), patch.object(publication, 'ROOT', root), \
+                    patch.object(student_feedback, 'ROOT', root), \
+                    patch.object(publication, 'validate_current_final',
+                                 return_value=(record, SimpleNamespace(phase='production'))):
+                common.write_json(layout_path, layout)
+                result = publication.inspect_output(folder)
+                self.assertIn('feedback render environment binding missing', result['issues'])
+                layout['render_environment'] = {'path': common.rel(profile), 'sha256': common.sha(profile)}
+                common.write_json(layout_path, layout)
+                result = publication.inspect_output(folder)
+                self.assertEqual(result['issues'], [])
+                self.assertEqual(result['bindings'][common.rel(profile)], common.sha(profile))
+                common.write_json(profile, {'latex_cjk_font': 'Changed CJK'})
+                self.assertIn('feedback render environment changed', publication.inspect_output(folder)['issues'])
+
     def test_body_content_removal_still_fails_after_header_exclusion(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp).resolve();folder,record=self.output_fixture(root)
@@ -234,6 +343,42 @@ class PublicationSessionTest(unittest.TestCase):
             self.assertEqual(loader.call_count,1)
             self.assertEqual(selection.call_count,1)
 
+    def test_explicit_render_environment_uses_captured_bytes_and_reports_warnings(self):
+        folder = self.workflow.folders[0]
+        origin = self.workflow.root / 'local-feedback-environment.json'
+        common.write_json(origin, {'latex_cjk_font': 'Synthetic CJK'})
+        source_sha = common.sha(origin)
+        frozen = self.workflow.run / 'snapshot/environment.json'
+        frozen_sha = common.sha(frozen)
+
+        def fake_render(final, *, environment, overrides):
+            common.write_json(origin, {'latex_cjk_font': 'Later local edit'})
+            self.assertEqual(common.sha(environment), source_sha)
+            self.assertEqual(environment.parent, self.workflow.run / 'evidence/sha256')
+            common.write_json(folder / 'feedback_layout.json', {
+                'render_environment': {'path': common.rel(environment), 'sha256': source_sha},
+                'figures': [{'label': '图2-1', 'evidence_warnings': [{'code': 'narrow_crop'}]}]})
+            return {'submission_id': folder.name, 'status': 'rendered'}
+
+        with patch.object(publication, 'render_one', side_effect=fake_render):
+            result, = publication.render_run(self.workflow.run, [folder.name], environment=origin)
+        self.assertEqual(result['environment']['sha256'], source_sha)
+        self.assertEqual(result['warnings'], [{'code': 'narrow_crop', 'figure': '图2-1'}])
+        self.assertEqual(common.sha(frozen), frozen_sha)
+
+    def test_feedback_probe_uses_selected_confirmed_names_and_exact_profile(self):
+        folder = self.workflow.folders[0]
+        name = common.read(folder / 'final.json')['identity']['name']
+        profile = self.workflow.root / 'probe-environment.json'
+        config = {'system_tools': {'xelatex': 'synthetic-engine'}, 'latex_cjk_font': 'Synthetic CJK'}
+        common.write_json(profile, config)
+        with patch.object(student_feedback, 'probe_environment', return_value={'names_checked': 1}) as probe:
+            result = publication.probe_feedback(self.workflow.run, [folder.name], environment=profile)
+        probe.assert_called_once_with(config, [name])
+        self.assertEqual(result['checked_submissions'], [folder.name])
+        self.assertEqual(result['unconfirmed_submissions'], [])
+        self.assertEqual(result['environment']['sha256'], common.sha(profile))
+
     def test_dependency_changes_after_cached_validation_are_rejected(self):
         session=publication.ValidationSession(self.workflow.run)
         folder=self.workflow.folders[0]
@@ -252,12 +397,22 @@ class PublicationSessionTest(unittest.TestCase):
             session.verify()
 
     def test_existing_policy_case_changes_after_context_capture_are_rejected(self):
-        path=self.workflow.run/'policy_cases/example.json'
-        path.parent.mkdir();path.write_text('{}',encoding='utf-8')
-        session=publication.ValidationSession(self.workflow.run)
-        path.write_text('{"changed":true}',encoding='utf-8')
-        with self.assertRaisesRegex(ValueError,'dependency changed'):
+        opened = stewardship.open_policy_case(self.workflow.run, {
+            'case_id': 'example', 'author_id': 'synthetic', 'question_ids': ['2'],
+            'affected_submission_ids': [self.workflow.folders[0].name],
+            'context': 'Synthetic prerequisite', 'question': 'Is the explanation sufficient?',
+            'options': ['Sufficient', 'Insufficient'], 'evidence_paths': []})
+        path = common.resolve(opened['path'])
+        session = publication.ValidationSession(self.workflow.run)
+        path.write_bytes(path.read_bytes() + b'\n')
+        with self.assertRaisesRegex(ValueError, 'dependency changed'):
             session.verify()
+
+    def test_policy_drafts_do_not_change_validation_membership(self):
+        session = publication.ValidationSession(self.workflow.run)
+        path = self.workflow.run / 'policy_cases' / 'draft.json'
+        common.write_json(path, {'draft': True})
+        session.verify()
 
     def test_new_lifecycle_input_after_validation_is_rejected(self):
         session=publication.ValidationSession(self.workflow.run)

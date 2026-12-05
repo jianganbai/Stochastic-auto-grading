@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 
 from common import read, sha, rel, resolve, safe_id, binding, verify_binding, write_json
+from decision_inputs import merge_bindings, read_bound
+from evidence import capture
 
 
 def _load_run(path):
@@ -90,7 +92,7 @@ def _verify_frame(record, run, ctx, kind):
 def _case_input(record, ctx, entries):
     required = {'case_id', 'author_id', 'question_ids', 'affected_submission_ids',
                 'context', 'question', 'options', 'evidence_paths'}
-    _fields(record, required)
+    _fields(record, required, {'supersedes_inherited'})
     safe_id(record['case_id'])
     for key in ('author_id', 'context', 'question'):
         _text(record[key], key)
@@ -103,6 +105,11 @@ def _case_input(record, ctx, entries):
     _texts(record['options'], 'options', minimum=2)
     _texts(record['evidence_paths'], 'evidence_paths')
     record['evidence_paths'] = [rel(resolve(p)) for p in record['evidence_paths']]
+    if 'supersedes_inherited' in record:
+        version = record['supersedes_inherited']
+        _fields(version, {'case_id', 'resolution_id'})
+        safe_id(version['case_id'])
+        safe_id(version['resolution_id'])
     return record
 
 
@@ -110,11 +117,19 @@ def open_policy_case(run_path, record):
     """Persist a concrete unanswered question immediately; do not send it."""
     run, ctx, entries = _load_run(run_path)
     record = _case_input(_record(record), ctx, entries)
-    paths = [resolve(p) for p in record['evidence_paths']]
+    inherited, _ = _inherited_policy(run)
+    _inherited_replacement(record, inherited)
+    if record['case_id'] in inherited:
+        raise ValueError('use a new case ID for a case superseding an inherited policy')
+    evidence = [capture(run, p) for p in record['evidence_paths']]
+    record['evidence_paths'] = list(dict.fromkeys(item['path'] for item in evidence))
     bindings = _run_bindings(run, entries, record['affected_submission_ids'])
-    bindings.update(binding(paths))
+    merge_bindings(bindings, {item['path']: item['sha256'] for item in evidence})
     value = {**_frame(run, ctx, 'policy_case'), **record, 'state': 'pending',
              'bindings': bindings}
+    sources = {item['source_path']: item['path'] for item in evidence if item['source_path'] != item['path']}
+    if sources:
+        value['evidence_sources'] = sources
     path = run / 'policy_cases' / record['case_id'] / 'case.json'
     # Install the registration first: an interrupted case write must be visible
     # as an incomplete gate, never silently treated as no pending question.
@@ -127,21 +142,24 @@ def open_policy_case(run_path, record):
 
 
 def _read_case(path, run, ctx, entries):
-    data = read(path)
+    registration_path = run / 'policy_cases/catalog' / (path.parent.name + '.json')
+    registration, registration_sha = read_bound(registration_path)
+    data, case_sha = read_bound(path, registration['case_sha256'])
     _verify_frame(data, run, ctx, 'policy_case')
     fields = {k: data[k] for k in ('case_id', 'author_id', 'question_ids',
               'affected_submission_ids', 'context', 'question', 'options', 'evidence_paths')}
+    if 'supersedes_inherited' in data:
+        fields['supersedes_inherited'] = data['supersedes_inherited']
     _case_input(fields, ctx, entries)
     if path != run / 'policy_cases' / safe_id(data['case_id']) / 'case.json' or data.get('state') != 'pending':
         raise ValueError('policy case path/state mismatch')
-    registration = read(run / 'policy_cases/catalog' / (data['case_id'] + '.json'))
-    if registration != {'case_id': data['case_id'], 'case_path': rel(path), 'case_sha256': sha(path)}:
+    if registration != {'case_id': data['case_id'], 'case_path': rel(path), 'case_sha256': case_sha}:
         raise ValueError('policy case registration mismatch')
     expected = _run_bindings(run, entries, data['affected_submission_ids'])
     expected.update(binding([resolve(p) for p in data['evidence_paths']]))
     if data['bindings'] != expected:
         raise ValueError('policy case evidence set mismatch')
-    return data
+    return data, {rel(path): case_sha, rel(registration_path): registration_sha, **data['bindings']}
 
 
 def _resolution_input(record):
@@ -201,12 +219,11 @@ def _chain(records, id_field):
 
 
 def _case_bundle(path, run, ctx, entries):
-    case = _read_case(path, run, ctx, entries)
-    dependencies = [path, run / 'policy_cases/catalog' / (case['case_id'] + '.json')]
-    dependencies += [resolve(p) for p in case['bindings']]
+    case, dependencies = _read_case(path, run, ctx, entries)
+    case_sha = dependencies[rel(path)]
     resolutions = []
     for rp in sorted((path.parent / 'resolutions').glob('*.json')):
-        data = read(rp)
+        data, resolution_sha = read_bound(rp)
         _verify_frame(data, run, ctx, 'policy_resolution')
         source = {k: data[k] for k in ('resolution_id', 'case_id', 'author_id', 'scope_kind',
                   'applicability', 'outcome', 'deduction_units', 'paired_examples', 'supersedes')}
@@ -214,18 +231,18 @@ def _case_bundle(path, run, ctx, entries):
         _resolution_input(source)
         if data['case_id'] != case['case_id'] or rp.name != data['resolution_id'] + '.json':
             raise ValueError('policy resolution target/path mismatch')
-        if data.get('authority') != 'teacher' or data.get('case_sha256') != sha(path):
+        if data.get('authority') != 'teacher' or data.get('case_sha256') != case_sha:
             raise ValueError('policy resolution lacks the bound case and teacher authority')
         question, reply = resolve(data['question_path']), resolve(data['reply_path'])
         if question.read_text(encoding='utf-8-sig').strip() != case['question'].strip():
             raise ValueError('stored teacher question does not match the opened case')
         _text(reply.read_text(encoding='utf-8-sig'), 'actual teacher reply')
-        expected = {rel(path): sha(path), rel(question): sha(question), rel(reply): sha(reply)}
-        if data['bindings'] != expected:
+        if set(data['bindings']) != {rel(path), rel(question), rel(reply)} or data['bindings'][rel(path)] != case_sha:
             raise ValueError('policy reply evidence set mismatch')
         resolutions.append(data)
-        dependencies += [rp, question, reply]
-    return case, _chain(resolutions, 'resolution_id'), list(dict.fromkeys(dependencies))
+        merge_bindings(dependencies, {rel(rp): resolution_sha, **data['bindings']})
+    verify_binding(dependencies)
+    return case, _chain(resolutions, 'resolution_id'), dependencies
 
 
 def resolve_policy_case(run_path, record, question_path, reply_path):
@@ -233,17 +250,27 @@ def resolve_policy_case(run_path, record, question_path, reply_path):
     run, ctx, entries = _load_run(run_path)
     record = _resolution_input(_record(record))
     case_path = run / 'policy_cases' / record['case_id'] / 'case.json'
-    case, latest, _ = _case_bundle(case_path, run, ctx, entries)
-    question, reply = resolve(question_path), resolve(reply_path)
-    if question.read_text(encoding='utf-8-sig').strip() != case['question'].strip():
+    case, latest, dependencies = _case_bundle(case_path, run, ctx, entries)
+    question, reply = capture(run, question_path), capture(run, reply_path)
+    if resolve(question['path']).read_text(encoding='utf-8-sig').strip() != case['question'].strip():
         raise ValueError('actual question must match opened policy case')
-    _text(reply.read_text(encoding='utf-8-sig'), 'actual teacher reply')
+    _text(resolve(reply['path']).read_text(encoding='utf-8-sig'), 'actual teacher reply')
+    case_sha = dependencies[rel(case_path)]
     value = {**_frame(run, ctx, 'policy_resolution'), **record, 'authority': 'teacher',
-             'case_sha256': sha(case_path), 'question_path': rel(question), 'reply_path': rel(reply),
-             'bindings': binding([case_path, question, reply])}
+             'case_sha256': case_sha, 'question_path': question['path'], 'reply_path': reply['path'],
+             'bindings': {rel(case_path): case_sha, question['path']: question['sha256'], reply['path']: reply['sha256']}}
+    sources = {item['source_path']: item['path'] for item in (question, reply) if item['source_path'] != item['path']}
+    if sources:
+        value['evidence_sources'] = sources
     path = case_path.parent / 'resolutions' / (record['resolution_id'] + '.json')
     if not path.exists() and record['supersedes'] != (latest['resolution_id'] if latest else None):
         raise ValueError('resolution must explicitly supersede the current version')
+    if record['scope_kind'] == 'general' and case.get('supersedes_inherited'):
+        state = policy_state(run)
+        version = case['supersedes_inherited']
+        if any(other.get('supersedes_inherited') == version and other['case_id'] != case['case_id']
+               for other in state['patterns']):
+            raise ValueError('inherited policy replacement branches')
     _write(path, value)
     _case_bundle(case_path, run, ctx, entries)
     return {'case_id': record['case_id'], 'resolution_id': record['resolution_id'],
@@ -251,40 +278,92 @@ def resolve_policy_case(run_path, record, question_path, reply_path):
             'limits': 'Pattern records do not themselves confirm findings or apply deductions.'}
 
 
+def _inherited_policy(run):
+    path = run / 'snapshot/inherited-general-policy.json'
+    if not path.is_file():
+        return {}, {}
+    data, digest = read_bound(path)
+    if data['kind'] != 'inherited_general_policy' or data['schema_version'] != '1.0':
+        raise ValueError('invalid inherited policy snapshot')
+    expected = read(run / 'snapshot_manifest.json')['frozen_files']
+    bindings = {rel(path): digest, **data['bindings']}
+    if any(expected.get(name) != sha256 for name, sha256 in bindings.items()):
+        raise ValueError('inherited policy is not bound to the run snapshot')
+    verify_binding(bindings)
+    patterns = {p['case_id']: p for p in data['patterns']}
+    if len(patterns) != len(data['patterns']):
+        raise ValueError('duplicate inherited policy case')
+    return patterns, bindings
+
+
+def _inherited_replacement(case, inherited):
+    version = case.get('supersedes_inherited')
+    if version is None:
+        return None
+    previous = inherited.get(version['case_id'])
+    if (previous is None or previous['resolution_id'] != version['resolution_id']
+            or set(previous['question_ids']) != set(case['question_ids'])):
+        raise ValueError('inherited policy replacement must name an exact version for the same questions')
+    return version['case_id']
+
+
 def policy_state(run_path, submission_id=None):
     """Return verified pending gates, effective patterns and their dependencies."""
     run, ctx, entries = _load_run(run_path)
     if submission_id is not None and submission_id not in {e['submission_id'] for e in entries}:
         raise ValueError('unknown policy subject')
-    pending, patterns, dependencies = [], [], []
+    inherited, global_bindings = _inherited_policy(run)
+    pending, patterns, case_bindings, replaced = [], [], {}, set()
+    bindings = global_bindings.copy()
     registered = []
     for registration_path in sorted((run / 'policy_cases/catalog').glob('*.json')):
-        registration = read(registration_path)
+        registration, registration_sha = read_bound(registration_path)
         safe_id(registration.get('case_id'))
         expected_path = run / 'policy_cases' / registration['case_id'] / 'case.json'
         if registration_path.name != registration['case_id'] + '.json' or registration.get('case_path') != rel(expected_path):
             raise ValueError('policy case registration path mismatch')
-        registered.append(expected_path)
+        registered.append((expected_path, registration_sha))
     actual = set((run / 'policy_cases').glob('*/case.json'))
-    if set(registered) != actual:
+    if {path for path, _ in registered} != actual:
         raise ValueError('policy case registration incomplete; recover the original case/registration')
-    for path in registered:
+    if any(resolution.parent.parent / 'case.json' not in actual
+           for resolution in (run / 'policy_cases').glob('*/resolutions/*.json')):
+        raise ValueError('orphan policy resolution without a registered case')
+    for path, registration_sha in registered:
         case, latest, deps = _case_bundle(path, run, ctx, entries)
+        if case['case_id'] in inherited:
+            raise ValueError('local policy case ID collides with inherited policy')
+        if deps[rel(run / 'policy_cases/catalog' / (case['case_id'] + '.json'))] != registration_sha:
+            raise ValueError('policy registration changed during validation')
+        replacement = _inherited_replacement(case, inherited)
         affected = submission_id is None or submission_id in case['affected_submission_ids']
         # Every registered case is validated above. Only applicable cases enter
         # this subject's mathematical dependencies: an unrelated pending case
         # must not invalidate somebody else's already confirmed score. A later
         # explicitly general resolution becomes applicable to all subjects.
         if affected or (latest is not None and latest['scope_kind'] == 'general'):
-            dependencies += deps
+            merge_bindings(bindings, deps)
+            case_bindings[case['case_id']] = deps
         if latest is None:
             if affected:
                 pending.append(case)
         elif latest['scope_kind'] == 'general' or affected:
-            patterns.append({**latest, 'question_ids': case['question_ids'],
-                             'affected_submission_ids': case['affected_submission_ids']})
-    return {'pending': pending, 'patterns': patterns,
-            'dependencies': list(dict.fromkeys(dependencies))}
+            pattern = {**latest, 'question_ids': case['question_ids'],
+                       'affected_submission_ids': case['affected_submission_ids']}
+            if latest['scope_kind'] == 'general' and replacement is not None:
+                if replacement in replaced:
+                    raise ValueError('inherited policy replacement branches')
+                replaced.add(replacement)
+                pattern['supersedes_inherited'] = case['supersedes_inherited']
+            patterns.append(pattern)
+    patterns = [p for case_id, p in inherited.items() if case_id not in replaced] + patterns
+    for p in patterns:
+        if p['case_id'] in inherited:
+            case_bindings[p['case_id']] = global_bindings
+    verify_binding(bindings)
+    return {'pending': pending, 'patterns': patterns, 'bindings': bindings,
+            'case_bindings': case_bindings, 'global_bindings': global_bindings,
+            'dependencies': [resolve(p) for p in bindings]}
 
 
 def record_improvement(run_path, record):
@@ -305,7 +384,8 @@ def record_improvement(run_path, record):
         raise ValueError('unknown improvement status')
     if record['supersedes'] is not None:
         safe_id(record['supersedes'])
-    record['evidence_paths'] = [rel(resolve(p)) for p in record['evidence_paths']]
+    evidence = [capture(run, p) for p in record['evidence_paths']]
+    record['evidence_paths'] = list(dict.fromkeys(item['path'] for item in evidence))
     if 'public_case' in record:
         public = record['public_case']
         _fields(public, {'title', 'context', 'steps', 'expected', 'actual', 'suggestion', 'anonymized'})
@@ -315,8 +395,9 @@ def record_improvement(run_path, record):
             _text(public[key], 'public ' + key)
         _texts(public['steps'], 'public steps', minimum=1)
     value = {**_frame(run, ctx, 'improvement_event'), **record,
+             'evidence_sources': {item['source_path']: item['path'] for item in evidence},
              'bindings': {**_run_bindings(run, entries),
-                          **binding([resolve(p) for p in record['evidence_paths']])}}
+                          **{item['path']: item['sha256'] for item in evidence}}}
     directory = run / 'improvements' / record['improvement_id'] / 'events'
     prior = []
     for path in sorted(directory.glob('*.json')):

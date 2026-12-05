@@ -1,5 +1,4 @@
 """Aggregation boundaries with synthetic records and simulated visual gates."""
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -7,6 +6,7 @@ import aggregation
 import common
 import publication
 import runfiles
+import stewardship
 from tests import test_workflow as workflow_tests
 
 
@@ -36,9 +36,10 @@ class AggregationTest(unittest.TestCase):
             'authorization_note': 'Synthetic explicit effective-version selection.',
             'members': self.members, 'output_dir': common.rel(self.target)})
 
-    def call(self, write=False):
+    def call(self, write=False, *, report=None):
+        query = {'return_value': report} if report is not None else {'side_effect': runfiles.scan}
         with patch.object(aggregation, 'ROOT', self.root), \
-             patch.object(aggregation, 'query', side_effect=runfiles.scan), \
+             patch.object(aggregation, 'query', **query), \
              patch.object(aggregation, 'select_archive', return_value=None):
             return aggregation.aggregate(self.selection, write=write)
 
@@ -76,19 +77,24 @@ class AggregationTest(unittest.TestCase):
             aggregation.require_equivalence({}, {'one-rubric'}, {'deduct', 'waive'})
 
     def test_unrelated_pending_case_is_not_a_selected_subject_dependency(self):
-        case = self.run / 'policy_cases' / 'another' / 'case.json'
-        common.write_json(case, {'synthetic': True})
-        registration = self.run / 'policy_cases' / 'catalog' / 'another.json'
-        common.write_json(registration, {'synthetic': True})
-        state = {'pending': [{'case_id': 'another', 'affected_submission_ids': [self.folders[1].name]}], 'patterns': []}
-        self.assertEqual(aggregation.relevant_decisions(self.run, self.folders[0], state), [])
-        self.assertEqual(set(aggregation.relevant_decisions(self.run, self.folders[1], state)), {case, registration})
+        self.prepared()
+        stewardship.open_policy_case(self.run, {
+            'case_id': 'another', 'author_id': 'synthetic-controller', 'question_ids': ['2'],
+            'affected_submission_ids': [self.folders[1].name], 'context': 'Synthetic unresolved boundary',
+            'question': 'Does the omission change the score?', 'options': ['One unit', 'Zero units'],
+            'evidence_paths': [common.rel(self.folders[1] / 'pages/page-0001.png')]})
+        self.assertEqual(self.call()['effective_submissions'], 1)
+        self.members[0]['submission_id'] = self.folders[1].name
+        self.save_selection()
+        with self.assertRaisesRegex(ValueError, 'closed current final'):
+            self.call()
 
     def test_unbound_new_decision_sidecar_is_rejected(self):
         self.prepared()
-        common.write_json(self.folders[0] / 'lifecycle/events/unbound.json', {'synthetic': True})
+        previous_report = runfiles.scan(self.run)
+        common.write_json(self.folders[0] / 'lifecycle/events/unbound.event.json', {'synthetic': True})
         with self.assertRaisesRegex(ValueError, 'sidecar is not covered'):
-            self.call()
+            self.call(report=previous_report)
 
     def test_new_policy_during_copy_prevents_commit(self):
         self.prepared()
@@ -100,7 +106,7 @@ class AggregationTest(unittest.TestCase):
             original(path, *args, **kwargs)
             if not injected:
                 injected = True
-                common.write_json(self.run / 'policy_cases/new-input.json', {'synthetic': True})
+                common.write_json(self.run / 'policy_cases/new-input/case.json', {'synthetic': True})
 
         with patch.object(aggregation, 'write_csv', side_effect=changed):
             with self.assertRaisesRegex(ValueError, 'membership changed'):

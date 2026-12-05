@@ -9,6 +9,7 @@ import pymupdf as pdf
 import records
 import quality
 from common import ROOT, read, sha, rel, resolve, write_json, write_bytes, binding, verify_binding, now, safe_id
+from text_integrity import validate_new_text
 
 
 def load_run(path):
@@ -162,6 +163,8 @@ def validate_images(folder, images, page_count=None):
 def accept_initial(job_path, record_path, audit_draft):
     job, run, ctx = load_job(job_path)
     folder, source = resolve(job['output_dir']), resolve(record_path)
+    source_bytes = source.read_bytes()
+    validate_new_text(json.loads(source_bytes.decode('utf-8-sig')), label='initial')
     record = records.validate_record(source, ctx)
     if record['stage'] != 'initial' or record['submission_id'] != job['submission_id'] or record['run_id'] != job['run_id']:
         raise ValueError('initial identity/run mismatch')
@@ -169,10 +172,14 @@ def accept_initial(job_path, record_path, audit_draft):
         raise ValueError('initial source/page count mismatch')
     verify_binding(read(folder / 'pages/prepared.json')['files'])
     validate_images(folder, record['reading']['images_viewed'], job['page_count'])
-    audit = quality.bind_audit(read(resolve(audit_draft)), source, source, run / 'snapshot/grading_spec.json', kind='initial')
+    draft = read(resolve(audit_draft))
+    validate_new_text(draft, label='initial_audit')
+    audit = quality.bind_audit(draft, source, source, run / 'snapshot/grading_spec.json', kind='initial')
     quality.validate_audit(audit, source, source, run / 'snapshot/grading_spec.json', ctx.assignment)
     target = folder / 'initial.json'
-    write_bytes(target, source.read_bytes(), immutable=True)
+    if hashlib.sha256(source_bytes).hexdigest() != audit['subject_sha256']:
+        raise ValueError('initial draft changed during acceptance')
+    write_bytes(target, source_bytes, immutable=True)
     write_json(audit_path(target), audit, immutable=True)
     if not commit_path(target).exists():
         write_json(commit_path(target), {'accepted_at': now(), 'bindings': binding([target, audit_path(target)])}, immutable=True)
@@ -185,7 +192,9 @@ def seal_notes(job_path, review_id, notes_path):
     job, run, _ = load_job(job_path)
     review_id = safe_id(review_id)
     folder = resolve(job['output_dir'])
-    notes = read(resolve(notes_path))
+    notes_bytes = resolve(notes_path).read_bytes()
+    notes = json.loads(notes_bytes.decode('utf-8-sig'))
+    validate_new_text(notes, label='blind_notes')
     quality.text(notes.get('author_id'), 'notes author')
     if notes.get('prior_exposure') is not False:
         raise ValueError('notes already exposed/unknown: disclose and assign another unexposed reviewer')
@@ -217,7 +226,7 @@ def seal_notes(job_path, review_id, notes_path):
     validate_images(folder, notes['images_viewed'], job['page_count'] if selected_qids == all_qids else None)
     target = folder / 'reviews' / (review_id + '.notes.json')
     receipt = folder / 'reviews' / (review_id + '.notes.receipt.json')
-    write_bytes(target, resolve(notes_path).read_bytes(), immutable=True)
+    write_bytes(target, notes_bytes, immutable=True)
     value = {'sealed_at': now(), 'author_id': notes['author_id'], 'notes_path': rel(target),
              'protocol': 'notes saved before exposing initial; actual exposure order also depends on tool/agent conduct',
              'bindings': binding([target, run / 'snapshot/grading_spec.json'] + [resolve(p) for p in notes['images_viewed']])}
@@ -233,7 +242,9 @@ def accept_review(job_path, record_path, audit_draft, notes_receipt):
     folder, source, receipt = resolve(job['output_dir']), resolve(record_path), resolve(notes_receipt)
     initial = folder / 'initial.json'
     verify_commit(initial)
-    review = read(source)
+    source_bytes = source.read_bytes()
+    review = json.loads(source_bytes.decode('utf-8-sig'))
+    validate_new_text(review, label='review')
     rid = safe_id(review['review_id'])
     target = folder / 'reviews' / (rid + '.review.json')
     if target.exists() and sha(target) != sha(source):
@@ -249,6 +260,7 @@ def accept_review(job_path, record_path, audit_draft, notes_receipt):
     records.validate_review(source, initial, ctx, other_reviews=others)
     validate_images(folder, review['images_viewed'], job['page_count'] if set(review['questions_reviewed']) == set(ctx.assignment['question_ids']) else None)
     draft = read(resolve(audit_draft))
+    validate_new_text(draft, label='review_audit')
     intent = intent_path(target)
     if intent.exists():
         saved = read(intent)
@@ -269,9 +281,11 @@ def accept_review(job_path, record_path, audit_draft, notes_receipt):
                            all_reviews=known + [review], receipt_path=receipt)
     if audit_path(target).exists() and read(audit_path(target)) != audit:
         raise ValueError('review retry must use the original audit')
+    if hashlib.sha256(source_bytes).hexdigest() != audit['subject_sha256']:
+        raise ValueError('review draft changed during acceptance')
     # Persist the exact validated retry inputs before installing any stage file.
-    write_json(intent, {'subject_sha256': sha(source), 'audit': audit}, immutable=True)
-    write_bytes(target, source.read_bytes(), immutable=True)
+    write_json(intent, {'subject_sha256': audit['subject_sha256'], 'audit': audit}, immutable=True)
+    write_bytes(target, source_bytes, immutable=True)
     write_json(audit_path(target), audit, immutable=True)
     if not commit_path(target).exists():
         write_json(commit_path(target), {'accepted_at': now(), 'bindings': binding([target, audit_path(target)])}, immutable=True)
@@ -287,6 +301,9 @@ def accept_supplemental_review(job_path, record_path, audit_draft, notes_receipt
     job, run, _ = load_job(job_path)
     folder, source, original = resolve(job['output_dir']), resolve(record_path), resolve(notes_receipt)
     review = read(source)
+    validate_new_text(review, label='supplemental_review')
+    draft = read(resolve(audit_draft))
+    validate_new_text(draft, label='supplemental_audit')
     rid = safe_id(review['review_id'])
     if original.parent != folder / 'reviews' or not original.name.endswith('.notes.receipt.json'):
         raise ValueError('supplemental notes receipt must belong to this submission')
@@ -317,7 +334,6 @@ def accept_supplemental_review(job_path, record_path, audit_draft, notes_receipt
     # Validation happens before installing the derived receipt. Do not leave a
     # false new notes file behind: the receipt references the actual old file.
     initial = folder / 'initial.json'
-    draft = read(resolve(audit_draft))
     others = [p for p in review_paths(folder) if p.name != rid + '.review.json']
     draft['considered_reviews'] = binding(others)
     audit = quality.bind_audit(draft, source, initial, run / 'snapshot/grading_spec.json', kind='review')
@@ -341,9 +357,31 @@ def needs_review(initial, phase='production'):
            any(u['score_relevant'] and not u['resolved'] for u in q['uncertainties']) for q in initial['questions'])
 
 
-def recompute(folder, ctx, selected, *, validated_run=None):
+def recompute(folder, ctx, selected, *, validated_run=None, policy_view=None, dependency_bindings=None):
+    import decision_inputs
     job, run, _ = load_job(folder / 'job.json', validated_run=validated_run)
+    if policy_view is None:
+        policy_view = decision_inputs.capture_policy(run)
+    policy_bindings = decision_inputs.subject_policy_bindings(run, folder.name, policy_view)
+    members = decision_inputs.subject_members(folder)
     initial_path = folder / 'initial.json'
+    observed = binding([initial_path, audit_path(initial_path), commit_path(initial_path), *members])
+    decision_inputs.merge_bindings(observed, policy_bindings)
+
+    def result(final, state):
+        dependency_files = list(dict.fromkeys(dependency_paths))
+        captured = {}
+        for path in dependency_files:
+            name = rel(path)
+            captured[name] = observed[name] if name in observed else sha(path)
+        decision_inputs.merge_bindings(observed, captured)
+        verify_binding(observed)
+        if decision_inputs.subject_members(folder) != members:
+            raise ValueError('review/lifecycle input set changed during recomputation')
+        if dependency_bindings is not None:
+            decision_inputs.merge_bindings(dependency_bindings, captured)
+        return final, state, dependency_files
+
     initial = records.validate_record(initial_path, ctx)
     if initial['source'] != job['source'] or initial['submission_id'] != folder.name or initial['run_id'] != run.name:
         raise ValueError('initial/job binding mismatch')
@@ -355,10 +393,18 @@ def recompute(folder, ctx, selected, *, validated_run=None):
     events = lifecycle.load_events(folder, initial_path, ctx)
     adjustments = lifecycle.load_adjustments(folder, initial_path, ctx)
     dependency_paths += lifecycle.dependencies(events + adjustments)
+    for path in events + adjustments:
+        decision_inputs.merge_bindings(observed, read(commit_path(path))['bindings'])
     all_paths = all_review_paths(folder)
+    decision_inputs.check_review_subjects(folder)
     for inactive in set(all_paths) - set(paths):
-        rid = read(inactive)['review_id']
-        dependency_paths += [p for p in (folder / 'reviews').glob(rid + '.*') if p.is_file()]
+        rid = safe_id(read(inactive)['review_id'])
+        dependency_paths += decision_inputs.review_bundle_members(folder, rid)
+        supplemental = folder / 'reviews' / (rid + '.supplemental.json')
+        receipt = folder / 'reviews' / (rid + '.notes.receipt.json')
+        declared = read(receipt).get('supplemental') if receipt.exists() else None
+        if (supplemental.exists() or declared is not None) and (declared is None or read(supplemental) != declared):
+            raise ValueError('supplemental declaration/receipt mismatch')
     for path in paths:
         verify_commit(path)
         audit, known = review_context(path, folder)
@@ -366,41 +412,46 @@ def recompute(folder, ctx, selected, *, validated_run=None):
         receipt = folder / 'reviews' / (review['review_id'] + '.notes.receipt.json')
         quality.validate_audit(audit, path, initial_path, run / 'snapshot/grading_spec.json', ctx.assignment,
                                all_reviews=known + [review], receipt_path=receipt)
+        intent = intent_path(path)
+        if intent.exists() and read(intent) != {'subject_sha256': observed[rel(path)], 'audit': audit}:
+            raise ValueError('review intent does not match the accepted subject and audit')
         reviews.append(review)
         dependency_paths += [path, audit_path(path), commit_path(path), receipt]
-        dependency_paths += [resolve(p) for p in read(receipt)['bindings']]
+        receipt_data = read(receipt)
+        decision_inputs.merge_bindings(observed, receipt_data['bindings'])
+        dependency_paths += [resolve(p) for p in receipt_data['bindings']]
         supplemental = folder / 'reviews' / (review['review_id'] + '.supplemental.json')
-        if supplemental.exists():
-            if read(supplemental) != read(receipt).get('supplemental'):
+        if supplemental.exists() or 'supplemental' in receipt_data:
+            if read(supplemental) != receipt_data.get('supplemental'):
                 raise ValueError('supplemental declaration/receipt mismatch')
             dependency_paths.append(supplemental)
-    must = needs_review(initial, ctx.phase) or (selected is not None and folder.name in selected)
-    if must and not any(set(r['questions_reviewed']) == set(ctx.assignment['question_ids']) for r in reviews):
-        return None, 'needs_review', dependency_paths
-    if selected is None:
-        return None, 'awaits_sampling', dependency_paths
-    dependency_paths.append(run / 'clean_review_selection.json')
     rulings = folder / 'teacher_rulings.json'
-    if rulings.exists():
-        provenance = folder / 'teacher_rulings.provenance.json'
+    provenance = folder / 'teacher_rulings.provenance.json'
+    if rulings.exists() or provenance.exists():
         p = read(provenance)
         verify_binding(p['bindings'])
         if p['bindings'].get(rel(rulings)) != sha(rulings):
             raise ValueError('ruling provenance mismatch')
+        decision_inputs.merge_bindings(observed, p['bindings'])
         dependency_paths += [rulings, provenance] + [resolve(p) for p in p['bindings']]
     else:
         rulings = None
-    if (run / 'policy_cases').exists():
-        import stewardship
-        policies = stewardship.policy_state(run, folder.name)
-        dependency_paths += policies['dependencies']
-        if policies['pending']:
-            return None, 'needs_human', list(dict.fromkeys(dependency_paths))
+    if set(decision_inputs.subject_decision_members(folder)) - set(dependency_paths):
+        raise ValueError('orphan or unregistered submission decision artifact')
+    must = needs_review(initial, ctx.phase) or (selected is not None and folder.name in selected)
+    if must and not any(set(r['questions_reviewed']) == set(ctx.assignment['question_ids']) for r in reviews):
+        return result(None, 'needs_review')
+    if selected is None:
+        return result(None, 'awaits_sampling')
+    dependency_paths.append(run / 'clean_review_selection.json')
+    dependency_paths += [resolve(p) for p in policy_bindings]
+    if any(folder.name in case['affected_submission_ids'] for case in policy_view['pending']):
+        return result(None, 'needs_human')
     final = records.finalize_record(initial_path, all_paths, rulings, ctx, events=events, adjustments=adjustments)
     # Close zero-unit observations too; old core deliberately permits not_required.
     for q in final['questions']:
         if any(f['review_state'] == 'not_required' for f in q['findings']):
-            return None, 'needs_zero_unit_review', dependency_paths
+            return result(None, 'needs_zero_unit_review')
     confirmed = {f['finding_id']: (q['question_id'], f) for q in final['questions'] for f in q['findings']
                  if f['review_state'] == 'confirmed'}
     links = []
@@ -411,7 +462,7 @@ def recompute(folder, ctx, selected, *, validated_run=None):
                 links.append(link)
     quality.validate_causality(confirmed, links)
     dependency_paths += [run / 'snapshot/grading_spec.json', run / 'snapshot_manifest.json']
-    return final, final['release']['state'], list(dict.fromkeys(dependency_paths))
+    return result(final, final['release']['state'])
 
 
 def clean_selection(run, ctx, entries):
@@ -465,7 +516,11 @@ def select_clean(run_path):
 
 
 def scan(run_path, *, write=False):
-    run, ctx, entries = load_run(run_path)
+    import decision_inputs
+    loaded = load_run(run_path)
+    run, ctx, entries = loaded
+    policy_members = decision_inputs.policy_members(run)
+    policy_view = decision_inputs.capture_policy(run)
     selected, sampling = sampling_status(run, ctx, entries)
     states = []
     for entry in entries:
@@ -474,28 +529,32 @@ def scan(run_path, *, write=False):
         try:
             if entry.get('technical_error'):
                 raise ValueError(entry['technical_error'])
-            load_job(folder / 'job.json')
+            load_job(folder / 'job.json', validated_run=loaded)
             if not (folder / 'initial.json').exists():
+                decision_inputs.check_review_subjects(folder)
+                if decision_inputs.subject_decision_members(folder):
+                    raise ValueError('submission decision artifacts require an accepted initial')
                 item['state'] = 'prepared' if (folder / 'pages/prepared.json').exists() else 'queued'
                 if item['state'] == 'prepared':
                     verify_binding(read(folder / 'pages/prepared.json')['files'])
             else:
-                final, state, deps = recompute(folder, ctx, selected)
+                expected = {}
+                final, state, _ = recompute(folder, ctx, selected, validated_run=loaded,
+                                            policy_view=policy_view, dependency_bindings=expected)
                 item['state'] = 'sampling_invalid' if state == 'awaits_sampling' and sampling['state'] == 'invalid' else state
                 if state == 'awaits_sampling':
                     item['pending'] = sampling.get('error', '建立有效抽样选择并完成必要复核后才能确认分数')
-                if state == 'needs_human' and final is None and (run / 'policy_cases').exists():
-                    import stewardship
+                if state == 'needs_human' and final is None:
                     item['pending'] = [{'case_id': c['case_id'], 'question_ids': c['question_ids'],
                         'description': c.get('question', c.get('summary', '评分边界等待实际人工回复'))}
-                        for c in stewardship.policy_state(run, folder.name)['pending']]
+                        for c in policy_view['pending'] if folder.name in c['affected_submission_ids']]
                 if final is not None:
                     item.update(score=final['release']['score'], name=final['identity']['name'], student_id=final['identity']['student_id'])
                     oldpath = folder / 'final.json'
                     if not oldpath.exists():
                         item['state'] = 'needs_finalize'
                     if oldpath.exists():
-                        old = read(oldpath)
+                        old, old_digest = decision_inputs.read_bound(oldpath)
                         try:
                             import lifecycle
                             records.validate_record(old, ctx, initial=folder / 'initial.json', reviews=all_review_paths(folder),
@@ -511,18 +570,21 @@ def scan(run_path, *, write=False):
                             item['state'] = 'stale_final'
                         if reusable and not write:
                             try:
-                                ledger = read(folder / 'final_dependencies.json')
+                                ledger_path = folder / 'final_dependencies.json'
+                                ledger, ledger_digest = decision_inputs.read_bound(ledger_path)
                                 verify_binding(ledger['bindings'])
-                                if ledger['final_sha256'] != sha(oldpath) or set(ledger['bindings']) != {rel(p) for p in deps}:
+                                verify_binding({rel(oldpath): old_digest, rel(ledger_path): ledger_digest})
+                                if ledger['final_sha256'] != old_digest or ledger['bindings'] != expected:
                                     item['state'] = 'stale_final'
                             except (OSError, ValueError, KeyError):
                                 item['state'] = 'stale_final'
                     if write:
                         from common import archive
+                        verify_binding(expected)
                         if not oldpath.exists() or read(oldpath) != final:
                             archive(oldpath)
                             write_json(oldpath, final)
-                        write_json(folder / 'final_dependencies.json', {'bindings': binding(deps), 'final_sha256': sha(oldpath)})
+                        write_json(folder / 'final_dependencies.json', {'bindings': expected, 'final_sha256': sha(oldpath)})
                         item['state'] = final['release']['state']
                     if final['release']['state'] == 'needs_human':
                         item['pending'] = [{'question_id': q['question_id'], 'description': u['description'], 'regions': u['region_ids']}
@@ -530,6 +592,9 @@ def scan(run_path, *, write=False):
         except Exception as exc:
             item.update(state='missing_invalid_or_stale', error=type(exc).__name__ + ': ' + str(exc))
         states.append(item)
+    verify_binding(policy_view['bindings'])
+    if decision_inputs.policy_members(run) != policy_members:
+        raise ValueError('policy case input set changed during run scan')
     counts = {state: sum(s['state'] == state for s in states) for state in sorted({s['state'] for s in states})}
     result = {'run_id': run.name, 'phase': ctx.phase, 'counts': counts, 'submissions': states,
               'clean_sampling': sampling['state'], 'sampling': sampling, 'read_only': not write}

@@ -7,8 +7,9 @@ from copy import deepcopy
 from pathlib import Path
 import hashlib
 import json
+import evidence
 import records
-from common import read, sha, rel, resolve, safe_id, write_json, verify_binding
+from common import read, sha, rel, resolve, safe_id, write_bytes, write_json, verify_binding
 
 
 BINDING_KEYS = ('assignment_id', 'run_id', 'submission_id', 'initial_record_sha256',
@@ -39,7 +40,7 @@ def _base(entry, initial, ctx, *, adjustment=False):
     identifier = 'adjustment_id' if adjustment else 'event_id'
     required = set(BINDING_KEYS) | {'schema_version', identifier, 'kind', 'actor_id',
         'authority', 'reason', 'payload', 'evidence_bindings', 'teacher_reply', 'supersedes'}
-    need(set(data) == required, 'invalid lifecycle fields')
+    need(set(data) - {'evidence_sources'} == required, 'invalid lifecycle fields')
     need(data['schema_version'] == '1.0', 'lifecycle version mismatch')
     safe_id(data[identifier])
     for key, value in expected_binding(initial, ctx).items():
@@ -50,6 +51,10 @@ def _base(entry, initial, ctx, *, adjustment=False):
     need(isinstance(data['payload'], dict), 'lifecycle payload must be an object')
     need(isinstance(data['evidence_bindings'], dict) and bool(data['evidence_bindings']),
          'lifecycle decision requires bound evidence')
+    sources = data.get('evidence_sources', {})
+    need(isinstance(sources, dict) and all(isinstance(source, str) and source
+         and isinstance(path, str) and path in data['evidence_bindings'] and source != path
+         for source, path in sources.items()), 'invalid lifecycle evidence sources')
     verify_binding(data['evidence_bindings'])
     if data['authority'] == 'teacher':
         teacher = data['teacher_reply']
@@ -315,6 +320,59 @@ def active_review_paths(folder):
     return [p for p in paths if read(p)['review_id'] not in controls['invalid_reviews']]
 
 
+def _bind_evidence(value, draft, run, question, reply):
+    bindings, sources = evidence.capture_bindings(run, draft.get('evidence_bindings', {}))
+    if value.get('authority') == 'teacher':
+        need(question is not None and reply is not None, 'teacher action requires question and original reply paths')
+        asserted = draft.get('teacher_reply')
+        if 'teacher_reply' in draft:
+            need(isinstance(asserted, dict) and set(asserted) ==
+                 {'question_path', 'question_sha256', 'reply_path', 'reply_sha256'}, 'draft teacher provenance mismatch')
+        original, provenance = {}, {}
+        for label, supplied in (('question', question), ('reply', reply)):
+            source = rel(resolve(supplied))
+            captured = sources.get(source, source)
+            if captured not in bindings:
+                expected = asserted[label + '_sha256'] if asserted else None
+                snapshot = evidence.capture(run, source, expected)
+                captured = snapshot['path']
+                bindings[captured] = snapshot['sha256']
+                if source != captured:
+                    sources[source] = captured
+            original[label + '_path'] = source
+            provenance[label + '_path'] = captured
+            original[label + '_sha256'] = provenance[label + '_sha256'] = bindings[captured]
+        if asserted is not None:
+            need(asserted in (original, provenance), 'draft teacher provenance mismatch')
+        value['teacher_reply'] = provenance
+    else:
+        need(question is None and reply is None, 'nonteacher action cannot attach a teacher reply')
+        need(draft.get('teacher_reply') is None, 'nonteacher draft cannot claim teacher provenance')
+        value['teacher_reply'] = None
+    value['evidence_bindings'] = bindings
+    value['evidence_sources'] = sources
+
+
+def _bind_legacy_evidence(value, draft, question, reply):
+    """Reconstruct historical records only when retrying their exact input."""
+    value.setdefault('evidence_bindings', {})
+    if value.get('authority') == 'teacher':
+        need(question is not None and reply is not None, 'teacher action requires question and original reply paths')
+        qp, rp = resolve(question), resolve(reply)
+        provenance = {'question_path': rel(qp), 'question_sha256': sha(qp), 'reply_path': rel(rp), 'reply_sha256': sha(rp)}
+        if 'teacher_reply' in draft:
+            need(draft['teacher_reply'] == provenance, 'draft teacher provenance mismatch')
+        value['teacher_reply'] = provenance
+        annotations = {rel(qp): provenance['question_sha256'], rel(rp): provenance['reply_sha256']}
+        need(all(p not in value['evidence_bindings'] or value['evidence_bindings'][p] == h
+                 for p, h in annotations.items()), 'draft evidence SHA-256 mismatch')
+        value['evidence_bindings'] = {**value['evidence_bindings'], **annotations}
+    else:
+        need(question is None and reply is None, 'nonteacher action cannot attach a teacher reply')
+        need(draft.get('teacher_reply') is None, 'nonteacher draft cannot claim teacher provenance')
+        value['teacher_reply'] = None
+
+
 def _record(job_path, record_path, question=None, reply=None, *, adjustment=False):
     import runfiles
     job, run, ctx = runfiles.load_job(job_path)
@@ -325,29 +383,23 @@ def _record(job_path, record_path, question=None, reply=None, *, adjustment=Fals
     identifier = 'adjustment_id' if adjustment else 'event_id'
     safe_id(draft.get(identifier))
     need(draft.get('schema_version', '1.0') == '1.0', 'lifecycle draft version mismatch')
+    need('evidence_sources' not in draft, 'lifecycle evidence sources are recorded by the tool')
     value = {**draft, 'schema_version': '1.0', **expected_binding(initial, ctx)}
     for key in BINDING_KEYS:
         if key in draft:
             need(draft[key] == value[key], 'draft lifecycle binding mismatch: ' + key)
     value.setdefault('supersedes', None)
-    value.setdefault('evidence_bindings', {})
-    if value.get('authority') == 'teacher':
-        need(question is not None and reply is not None, 'teacher action requires question and original reply paths')
-        qp, rp = resolve(question), resolve(reply)
-        provenance = {'question_path': rel(qp), 'question_sha256': sha(qp), 'reply_path': rel(rp), 'reply_sha256': sha(rp)}
-        if 'teacher_reply' in draft:
-            need(draft['teacher_reply'] == provenance, 'draft teacher provenance mismatch')
-        value['teacher_reply'] = provenance
-        value['evidence_bindings'] = {**value['evidence_bindings'], rel(qp): sha(qp), rel(rp): sha(rp)}
-    else:
-        need(question is None and reply is None, 'nonteacher action cannot attach a teacher reply')
-        need(draft.get('teacher_reply') is None, 'nonteacher draft cannot claim teacher provenance')
-        value['teacher_reply'] = None
-    value = _base(value, initial, ctx, adjustment=adjustment)
     leaf = value[identifier] + ('.adjustment.json' if adjustment else '.event.json')
     target = folder / 'lifecycle' / ('adjustments' if adjustment else 'events') / leaf
-    if target.exists():
-        need(read(target) == value, 'immutable lifecycle retry must use the same content')
+    existing = read(target) if target.exists() else None
+    if existing is not None and 'evidence_sources' not in existing:
+        _bind_legacy_evidence(value, draft, question, reply)
+    else:
+        _bind_evidence(value, draft, run, question, reply)
+    value = _base(value, initial, ctx, adjustment=adjustment)
+    if existing is not None:
+        need(existing == value, 'immutable lifecycle retry must use the same content')
+        value = existing
     events = load_events(folder, initial, ctx, ignore=[target])
     adjustments = load_adjustments(folder, initial, ctx, ignore=[target])
     if adjustment:
@@ -356,10 +408,11 @@ def _record(job_path, record_path, question=None, reply=None, *, adjustment=Fals
         events.append(value)
     all_reviews = sorted((folder / 'reviews').glob('*.review.json'))
     decisions(initial, all_reviews, ctx, events, adjustments)
-    payload = (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
+    payload = (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False,
+                          sort_keys=existing is None and 'evidence_sources' in value) + '\n').encode('utf-8')
     catalog = target.parent / 'catalog' / (value[identifier] + '.json')
     write_json(catalog, {'subject_path': rel(target), 'subject_sha256': hashlib.sha256(payload).hexdigest()}, immutable=True)
-    write_json(target, value, immutable=True)
+    write_bytes(target, payload, immutable=True)
     commit = target.with_suffix('.commit.json')
     write_json(commit, {'bindings': {rel(target): sha(target), rel(catalog): sha(catalog), **value['evidence_bindings']}}, immutable=True)
     return {'submission_id': folder.name, 'state': 'recorded; finalize and regenerate affected output', 'path': rel(target)}
